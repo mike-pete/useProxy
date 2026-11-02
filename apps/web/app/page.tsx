@@ -13,6 +13,9 @@ const profileSchema = z.object({
 });
 const initialProfile = { name: "Ada", age: 36, tags: ["math"] };
 
+const section = "h-[50vh] border-b border-neutral-800 p-8";
+const btn = "mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
+
 function Temp() {
   const { value } = useProxy({ mounted: true, nested: { list: [1, 2, 3] } }, { label: "temp" });
   return <p>temp mounted ({value.mounted ? "yes" : "no"})</p>;
@@ -35,25 +38,36 @@ export default function Home() {
   const { value: profile } = useProxy(initialProfile, { label: "profile", schema: profileSchema });
 
   return (
-    <main className="p-8">
-      <h1 className="mb-4 text-2xl font-semibold">useProxy</h1>
-      <p>real: {count}</p>
-      <p>proxied: {value}</p>
-      <p>last set: {status || "-"}</p>
-      <p>profile: {JSON.stringify(profile)}</p>
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setStatus(setValue(999) ? "999 accepted" : "999 rejected")}>
-        override with 999
-      </button>
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setStatus(setValue(5000) ? "5000 accepted" : "5000 rejected")}>
-        override with 5000
-      </button>
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={reset}>reset</button>
-      <hr className="my-4 border-neutral-800" />
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => greeting.setValue("changed")}>set greeting (ref, no re-render)</button>
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={greeting.reset}>reset greeting</button>
-      <hr className="my-4 border-neutral-800" />
-      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setShowTemp((s) => !s)}>{showTemp ? "unmount" : "mount"} temp</button>
-      {showTemp && <Temp />}
+    <main>
+      <section className={section}>
+        <h1 className="mb-4 text-2xl font-semibold">useProxy</h1>
+        <p>real: {count}</p>
+        <p>proxied: {value}</p>
+        <p>last set: {status || "-"}</p>
+        <div className="mt-2">
+          <button className={btn} onClick={() => setStatus(setValue(999) ? "999 accepted" : "999 rejected")}>
+            override with 999
+          </button>
+          <button className={btn} onClick={() => setStatus(setValue(5000) ? "5000 accepted" : "5000 rejected")}>
+            override with 5000
+          </button>
+          <button className={btn} onClick={reset}>reset</button>
+        </div>
+      </section>
+      <section className={section}>
+        <h2 className="mb-4 text-xl font-semibold">profile</h2>
+        <p>{JSON.stringify(profile)}</p>
+      </section>
+      <section className={section}>
+        <h2 className="mb-4 text-xl font-semibold">greeting</h2>
+        <button className={btn} onClick={() => greeting.setValue("changed")}>set greeting (ref, no re-render)</button>
+        <button className={btn} onClick={greeting.reset}>reset greeting</button>
+      </section>
+      <section className={section}>
+        <h2 className="mb-4 text-xl font-semibold">temp</h2>
+        <button className={btn} onClick={() => setShowTemp((s) => !s)}>{showTemp ? "unmount" : "mount"} temp</button>
+        {showTemp && <Temp />}
+      </section>
     </main>
   );
 }

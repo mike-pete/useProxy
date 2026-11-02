@@ -1,14 +1,13 @@
 "use client";
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DiffOnMount, OnMount } from "@monaco-editor/react";
+import type { OnMount } from "@monaco-editor/react";
 import { findNodeAtLocation, parseTree, type Node } from "jsonc-parser";
 import type { editor } from "monaco-editor";
 import type { ProxyEntry, ProxyIssue } from "use-proxy";
 import { format } from "./format";
 
 const Editor = lazy(() => import("@monaco-editor/react"));
-const DiffEditor = lazy(() => import("@monaco-editor/react").then((m) => ({ default: m.DiffEditor })));
 
 const MAX_EDITOR_HEIGHT = 400;
 
@@ -27,89 +26,6 @@ const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   scrollBeyondLastLine: false,
   automaticLayout: true,
 };
-
-const DIFF_OPTIONS: editor.IDiffEditorConstructionOptions = {
-  ...EDITOR_OPTIONS,
-  renderSideBySide: true,
-  // Monaco falls back to inline below 900px wide, which is always the case in the panel.
-  useInlineViewWhenSpaceIsLimited: false,
-  originalEditable: false,
-  renderOverviewRuler: false,
-};
-
-/** Replace only the span that differs, so the diff editor can carry its highlights across the update. */
-function patchModel(model: editor.ITextModel | null, next: string) {
-  if (!model) return;
-  const prev = model.getValue();
-  if (prev === next) return;
-
-  let start = 0;
-  const shortest = Math.min(prev.length, next.length);
-  while (start < shortest && prev[start] === next[start]) start++;
-  let prevEnd = prev.length;
-  let nextEnd = next.length;
-  while (prevEnd > start && nextEnd > start && prev[prevEnd - 1] === next[nextEnd - 1]) {
-    prevEnd--;
-    nextEnd--;
-  }
-
-  const from = model.getPositionAt(start);
-  const to = model.getPositionAt(prevEnd);
-  model.applyEdits([
-    {
-      range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
-      text: next.slice(start, nextEnd),
-    },
-  ]);
-}
-
-/**
- * The wrapper swaps whole models whenever `original`/`modified` change, which blanks the diff
- * highlights until Monaco recomputes. So it only ever gets the initial values, and updates go through patchModel.
- */
-function DiffView({
-  original,
-  modified,
-  height,
-  base,
-  onMount,
-}: {
-  original: string;
-  modified: string;
-  height: number;
-  base: string;
-  onMount: (code: editor.ICodeEditor, monaco: Parameters<OnMount>[1]) => void;
-}) {
-  const [initial] = useState({ original, modified });
-  const [diffEditor, setDiffEditor] = useState<editor.IStandaloneDiffEditor | null>(null);
-
-  useEffect(() => {
-    patchModel(diffEditor?.getOriginalEditor().getModel() ?? null, original);
-  }, [diffEditor, original]);
-
-  useEffect(() => {
-    patchModel(diffEditor?.getModifiedEditor().getModel() ?? null, modified);
-  }, [diffEditor, modified]);
-
-  return (
-    <DiffEditor
-      height={height}
-      language="json"
-      theme="vs-dark"
-      originalModelPath={`${base}.original.json`}
-      modifiedModelPath={`${base}.modified.json`}
-      original={initial.original}
-      modified={initial.modified}
-      onMount={
-        ((instance, instanceMonaco) => {
-          setDiffEditor(instance);
-          onMount(instance.getModifiedEditor(), instanceMonaco);
-        }) satisfies DiffOnMount
-      }
-      options={DIFF_OPTIONS}
-    />
-  );
-}
 
 /** True if the value survives JSON.stringify/parse unchanged (no Date, Map, undefined, functions, cycles...). */
 function isPlainJson(value: unknown, path = new Set<object>()): boolean {
@@ -166,11 +82,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const editable = useMemo(() => isPlainJson(entry.value), [entry.value]);
   const external = useMemo(() => (editable ? JSON.stringify(entry.value, null, 2) : ""), [editable, entry.value]);
 
-  // Overridden values show against the real one, if the real one can be shown as JSON too.
-  const proxiedEditable = useMemo(() => isPlainJson(entry.proxied), [entry.proxied]);
-  const original = useMemo(() => (proxiedEditable ? JSON.stringify(entry.proxied, null, 2) : ""), [proxiedEditable, entry.proxied]);
-  const diff = entry.overridden && proxiedEditable;
-
   // null follows the live value; a string is the user's unsent edit.
   const [draft, setDraft] = useState<string | null>(null);
   if (draft !== null && draft === external) setDraft(null);
@@ -215,7 +126,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     );
   }, [instance, text, issues]);
 
-  // `code` is the editable editor: the plain one, or the modified side of the diff.
   const attach = (code: editor.ICodeEditor, instanceMonaco: Parameters<OnMount>[1]) => {
     monaco.current = instanceMonaco;
     const fit = () => setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
@@ -232,7 +142,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     setInstance(code);
   };
 
-  const realLine = entry.overridden && !diff && (
+  const realLine = entry.overridden && (
     <div className="mt-1.5 break-all text-neutral-500">real: {format(entry.proxied)}</div>
   );
 
@@ -251,19 +161,15 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   return (
     <div className="mt-1.5">
       <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
-        {diff ? (
-          <DiffView height={height} base={base} original={original} modified={text} onMount={attach} />
-        ) : (
-          <Editor
-            height={height}
-            language="json"
-            theme="vs-dark"
-            path={`${base}.json`}
-            value={text}
-            onMount={attach}
-            options={EDITOR_OPTIONS}
-          />
-        )}
+        <Editor
+          height={height}
+          language="json"
+          theme="vs-dark"
+          path={`${base}.json`}
+          value={text}
+          onMount={attach}
+          options={EDITOR_OPTIONS}
+        />
       </Suspense>
       <div className="mt-1.5 flex items-center gap-2">
         <button
