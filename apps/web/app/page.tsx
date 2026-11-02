@@ -6,6 +6,13 @@ import { z } from "zod";
 
 const countSchema = z.number().max(1000);
 
+const profileSchema = z.object({
+  name: z.string().min(1),
+  age: z.number().int().min(0),
+  tags: z.array(z.string()),
+});
+const initialProfile = { name: "Ada", age: 36, tags: ["math"] };
+
 function Temp() {
   const { value } = useProxy({ mounted: true, nested: { list: [1, 2, 3] } }, { label: "temp" });
   return <p>temp mounted ({value.mounted ? "yes" : "no"})</p>;
@@ -25,6 +32,7 @@ export default function Home() {
   const greeting = useProxy("hello", { label: "greeting", reactive: false });
   const { value: status } = useProxy(statusState, { label: "status" });
   const { value: showTemp } = useProxy(showTempState, { label: "showTemp" });
+  const { value: profile } = useProxy(initialProfile, { label: "profile", schema: profileSchema });
 
   return (
     <main style={{ padding: "2rem" }}>
@@ -32,6 +40,7 @@ export default function Home() {
       <p>real: {count}</p>
       <p>proxied: {value}</p>
       <p>last set: {status || "-"}</p>
+      <p>profile: {JSON.stringify(profile)}</p>
       <button onClick={() => setStatus(setValue(999) ? "999 accepted" : "999 rejected")}>
         override with 999
       </button>

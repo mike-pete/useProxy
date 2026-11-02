@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useProxyEntries, type ProxyEntry } from "use-proxy";
-import { format } from "./format";
 import { clearHighlight, findElements, showHighlight } from "./highlight";
+import { StateEditor } from "./state-editor";
 
 export function ProxyDevtools() {
   if (process.env.NODE_ENV === "production") return null;
@@ -24,8 +24,9 @@ function Panel() {
         position: "fixed",
         right: 12,
         bottom: 12,
-        width: 340,
-        maxHeight: "50vh",
+        width: 640,
+        maxWidth: "calc(100vw - 24px)",
+        maxHeight: "75vh",
         overflow: "auto",
         font: "12px/1.4 ui-monospace, monospace",
         background: "#111",
@@ -82,7 +83,7 @@ function Row({ entry, panel }: { entry: ProxyEntry; panel: React.RefObject<HTMLE
         </span>{" "}
         <span style={{ color: "#888" }}>
           {entry.reactive ? "state" : "ref"}
-          {entry.hasSchema ? " · schema" : ""}
+          {entry.schema ? " · schema" : ""}
         </span>{" "}
         <button
           aria-label={`Highlight ${entry.label ?? entry.id}`}
@@ -97,8 +98,7 @@ function Row({ entry, panel }: { entry: ProxyEntry; panel: React.RefObject<HTMLE
         </button>
         {noDom && <span style={{ color: "#888" }}> renders no DOM</span>}
       </div>
-      <div style={{ wordBreak: "break-all" }}>{format(entry.value)}</div>
-      {entry.overridden && <div style={{ color: "#888", wordBreak: "break-all" }}>real: {format(entry.proxied)}</div>}
+      <StateEditor entry={entry} />
     </li>
   );
 }

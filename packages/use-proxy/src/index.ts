@@ -8,11 +8,16 @@ declare const process: { env: { NODE_ENV?: string } };
 
 const DEV = process.env.NODE_ENV !== "production";
 
+export interface ProxyIssue {
+  path: readonly PropertyKey[];
+  message: string;
+}
+
 /** Structural match for a zod schema (v3 and v4), so the library needs no zod dependency. */
 export interface ProxySchema<T> {
   safeParse(
     value: unknown,
-  ): { success: true; data: T } | { success: false; error: { issues: readonly unknown[] } };
+  ): { success: true; data: T } | { success: false; error: { issues: readonly ProxyIssue[] } };
 }
 
 export interface UseProxyOptions<T> {
@@ -86,7 +91,6 @@ export function useProxy<T>(
   const override = reactive ? stateOverride : refOverride.current;
   const overridden = override !== NO_OVERRIDE;
   const value = overridden ? override : valToProxy;
-  const hasSchema = schema !== undefined;
 
   useDebugValue(value, (v) => (label ? `${label}: ${String(v)}` : String(v)));
 
@@ -97,13 +101,15 @@ export function useProxy<T>(
       id,
       label,
       reactive,
-      hasSchema,
+      schema,
       proxied: valToProxy,
       overridden,
       override: overridden ? override : undefined,
       value,
+      setValue: setValue as (next: unknown) => boolean,
+      reset,
     });
-  }, [id, label, reactive, hasSchema, valToProxy, overridden, override, value]);
+  }, [id, label, reactive, schema, valToProxy, overridden, override, value, setValue, reset]);
 
   useEffect(() => {
     if (!DEV) return;

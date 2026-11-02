@@ -1,16 +1,20 @@
 import { useSyncExternalStore } from "react";
+import type { ProxySchema } from "./index";
 
 export interface ProxyEntry {
   id: string;
   label?: string;
   reactive: boolean;
-  hasSchema: boolean;
+  schema?: ProxySchema<unknown>;
   /** The value passed to useProxy. */
   proxied: unknown;
   overridden: boolean;
   override: unknown;
   /** What the hook currently returns. */
   value: unknown;
+  /** The hook's own setValue, so tools can write through the same validation. */
+  setValue: (next: unknown) => boolean;
+  reset: () => void;
 }
 
 export interface ProxyStore {
