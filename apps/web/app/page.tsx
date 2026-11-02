@@ -13,8 +13,8 @@ function Temp() {
 
 export default function Home() {
   const [count, setCount] = useState(0);
-  const [status, setStatus] = useState("");
-  const [showTemp, setShowTemp] = useState(false);
+  const [statusState, setStatus] = useState("");
+  const [showTempState, setShowTemp] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setCount((c) => c + 1), 1000);
@@ -23,6 +23,8 @@ export default function Home() {
 
   const { value, setValue, reset } = useProxy(count, { label: "count", schema: countSchema });
   const greeting = useProxy("hello", { label: "greeting", reactive: false });
+  const { value: status } = useProxy(statusState, { label: "status" });
+  const { value: showTemp } = useProxy(showTempState, { label: "showTemp" });
 
   return (
     <main style={{ padding: "2rem" }}>
