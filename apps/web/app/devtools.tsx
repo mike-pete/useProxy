@@ -110,7 +110,7 @@ function Panel() {
       </button>
       <div className={open ? "flex border-t border-neutral-800" : "hidden"} style={{ height }}>
         <ul className="shrink-0 overflow-auto" style={{ width: sidebarWidth }}>
-          {entries.length === 0 && <li className="px-2.5 py-2 text-neutral-500">No proxied values mounted.</li>}
+          {entries.length === 0 && <li className="px-3 py-2 text-neutral-500">No proxied values mounted.</li>}
           {entries.map((entry) => (
             <li key={entry.id}>
               <button
@@ -119,7 +119,7 @@ function Panel() {
                 onMouseLeave={clearHighlight}
                 onFocus={() => highlight(entry)}
                 onBlur={clearHighlight}
-                className={`flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left hover:bg-neutral-800 ${active === entry.id ? "bg-neutral-800" : ""}`}
+                className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-neutral-800 ${active === entry.id ? "bg-neutral-800" : ""}`}
               >
                 <span className={`size-1.5 shrink-0 rounded-full ${entry.overridden ? "bg-orange-400" : "bg-green-400"}`} />
                 <span className="truncate">{entry.label ?? entry.id}</span>
@@ -143,20 +143,19 @@ function Panel() {
 
 function EntryPanel({ params }: IDockviewPanelProps<{ id: string; panel: React.RefObject<HTMLElement | null> }>) {
   const entry = useProxyEntries().find((e) => e.id === params.id);
-  if (!entry) return <p className="p-2.5 text-neutral-500">Unmounted.</p>;
+  if (!entry) return <p className="p-4 text-neutral-500">Unmounted.</p>;
   return <Row entry={entry} />;
 }
 
 function Row({ entry }: { entry: ProxyEntry }) {
   return (
-    <div className="h-full overflow-auto p-2.5">
+    <div className="h-full overflow-auto p-4">
       <div>
         <span className={entry.overridden ? "text-orange-400" : "text-green-400"}>
           {entry.overridden ? "overridden" : "proxied"}
         </span>{" "}
         <span className="text-neutral-500">
           {entry.reactive ? "state" : "ref"}
-          {entry.schema ? " · schema" : ""}
         </span>
       </div>
       <StateEditor entry={entry} />

@@ -1,21 +1,45 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OnMount } from "@monaco-editor/react";
 import { findNodeAtLocation, parseTree, type Node } from "jsonc-parser";
 import type { editor } from "monaco-editor";
 import type { ProxyEntry, ProxyIssue } from "use-proxy";
 import { format } from "./format";
+import { schemaToZodCode, toJsonSchema } from "./schema";
 
 const Editor = lazy(() => import("@monaco-editor/react"));
 
 const MAX_EDITOR_HEIGHT = 400;
+
+type Monaco = Parameters<OnMount>[1];
+
+// Monaco takes every JSON schema at once, so the live ones are collected here and re-sent whenever one changes.
+const jsonSchemas = new Map<string, { uri: string; fileMatch: string[]; schema: object }>();
+
+interface JsonApi {
+  jsonDefaults?: { setDiagnosticsOptions(options: object): void };
+}
+
+function syncJsonSchemas(monaco: Monaco) {
+  // 0.55+ moved the JSON language service to a top-level `json` namespace; the CDN build may be either.
+  const api = monaco as unknown as { json?: JsonApi; languages?: { json?: JsonApi } };
+  const json = api.json ?? api.languages?.json;
+  // Schema errors are left to the zod markers, which also cover refinements JSON Schema can't express.
+  json?.jsonDefaults?.setDiagnosticsOptions({
+    validate: true,
+    schemaValidation: "ignore",
+    enableSchemaRequest: false,
+    schemas: [...jsonSchemas.values()],
+  });
+}
 
 const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   minimap: { enabled: false },
   lineNumbers: "on",
   lineNumbersMinChars: 2,
   glyphMargin: false,
+  padding: { top: 8, bottom: 8 },
   overviewRulerLanes: 0,
   hideCursorInOverviewRuler: true,
   overviewRulerBorder: false,
@@ -24,6 +48,8 @@ const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   tabSize: 2,
   wordWrap: "on",
   scrollBeyondLastLine: false,
+  // Let the wheel scroll the pane unless the editor itself has more to scroll.
+  scrollbar: { alwaysConsumeMouseWheel: false },
   automaticLayout: true,
 };
 
@@ -78,6 +104,56 @@ function validate(text: string, schema: ProxyEntry["schema"]): { parsed: unknown
 
 const describe = (issue: ProxyIssue) => `${issue.path.map(String).join(".") || "(root)"}: ${issue.message}`;
 
+// The zod card is TypeScript, and Monaco would flag `z` as undefined.
+function quietTypescript(monaco: Monaco) {
+  const api = monaco as unknown as { typescript?: TsApi; languages?: { typescript?: TsApi } };
+  const ts = api.typescript ?? api.languages?.typescript;
+  ts?.typescriptDefaults?.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: true });
+}
+
+interface TsApi {
+  typescriptDefaults?: { setDiagnosticsOptions(options: object): void };
+}
+
+const READ_ONLY_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
+  ...EDITOR_OPTIONS,
+  readOnly: true,
+  domReadOnly: true,
+  renderLineHighlight: "none",
+  contextmenu: false,
+  scrollbar: { vertical: "auto", horizontal: "hidden", verticalScrollbarSize: 8, alwaysConsumeMouseWheel: false },
+};
+
+/** Read-only Monaco for syntax highlighting, sized to its content. */
+function CodeView({ value, language }: { value: string; language: string }) {
+  const [height, setHeight] = useState(20);
+  return (
+    <Editor
+      height={height}
+      language={language}
+      theme="vs-dark"
+      value={value}
+      beforeMount={quietTypescript}
+      onMount={(code) => {
+        const fit = () => setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
+        code.onDidContentSizeChange(fit);
+        fit();
+      }}
+      options={READ_ONLY_OPTIONS}
+    />
+  );
+}
+
+// Monaco's theme is global and the editable editor needs vs-dark, so the cards re-darken by CSS.
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="min-w-64 flex-1 overflow-hidden rounded-md border border-neutral-800 bg-neutral-950 [&_.margin]:bg-neutral-950! [&_.monaco-editor]:bg-neutral-950! [&_.monaco-editor-background]:bg-neutral-950!">
+      <h3 className="px-3 pt-3 pb-1 text-neutral-500">{title}</h3>
+      <div className="px-3 pb-2">{children}</div>
+    </section>
+  );
+}
+
 export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const editable = useMemo(() => isPlainJson(entry.value), [entry.value]);
   const external = useMemo(() => (editable ? JSON.stringify(entry.value, null, 2) : ""), [editable, entry.value]);
@@ -88,7 +164,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
 
   const [instance, setInstance] = useState<editor.ICodeEditor | null>(null);
   const [height, setHeight] = useState(60);
-  const monaco = useRef<Parameters<OnMount>[1] | null>(null);
+  const monaco = useRef<Monaco | null>(null);
 
   const text = draft ?? external;
 
@@ -99,6 +175,9 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     textRef.current = text;
     entryRef.current = entry;
   });
+
+  const jsonSchema = useMemo(() => toJsonSchema(entry.schema), [entry.schema]);
+  const zodCode = useMemo(() => schemaToZodCode(entry.schema), [entry.schema]);
 
   const { syntaxError, issues } = useMemo(() => validate(text, entry.schema), [text, entry.schema]);
 
@@ -126,6 +205,20 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     );
   }, [instance, text, issues]);
 
+  // Gives the editor key completion and hover docs from the schema.
+  useEffect(() => {
+    const model = instance?.getModel();
+    if (!monaco.current || !model || !jsonSchema) return;
+    const uri = model.uri.toString();
+    jsonSchemas.set(uri, { uri: `${uri}#schema`, fileMatch: [uri], schema: jsonSchema });
+    syncJsonSchemas(monaco.current);
+    const instanceMonaco = monaco.current;
+    return () => {
+      jsonSchemas.delete(uri);
+      syncJsonSchemas(instanceMonaco);
+    };
+  }, [instance, jsonSchema]);
+
   const attach = (code: editor.ICodeEditor, instanceMonaco: Parameters<OnMount>[1]) => {
     monaco.current = instanceMonaco;
     const fit = () => setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
@@ -142,8 +235,22 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     setInstance(code);
   };
 
-  const realLine = entry.overridden && (
-    <div className="mt-1.5 break-all text-neutral-500">real: {format(entry.proxied)}</div>
+  const realJson = isPlainJson(entry.proxied);
+  const cards = (
+    <Suspense fallback={null}>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Card title="Real value">
+          <CodeView value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)} language={realJson ? "json" : "plaintext"} />
+        </Card>
+        <Card title="Zod schema">
+          {zodCode ? (
+            <CodeView value={zodCode} language="typescript" />
+          ) : (
+            <p className="py-2 text-neutral-500">{entry.schema ? "Not a zod v4 schema" : "No schema"}</p>
+          )}
+        </Card>
+      </div>
+    </Suspense>
   );
 
   if (!editable) {
@@ -151,7 +258,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
       <div className="mt-1.5 text-neutral-500">
         Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
         <div className="break-all text-neutral-200">{format(entry.value)}</div>
-        {realLine}
+        {cards}
       </div>
     );
   }
@@ -159,7 +266,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const base = `use-proxy/${entry.id.replace(/[^a-zA-Z0-9]/g, "_")}`;
 
   return (
-    <div className="mt-1.5">
+    <div className="mt-3">
       <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
         <Editor
           height={height}
@@ -171,7 +278,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
           options={EDITOR_OPTIONS}
         />
       </Suspense>
-      <div className="mt-1.5 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-3">
         <button
           className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800"
           onClick={() => {
@@ -186,21 +293,19 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
             ? "invalid JSON · not applied"
             : issues.length
               ? `${issues.length} schema warning${issues.length > 1 ? "s" : ""} · not applied`
-              : entry.schema
-                ? "valid"
-                : "no schema"}
+              : "valid"}
         </span>
       </div>
       {issues.length > 0 && (
-        <ul className="mt-1.5 list-disc pl-4 text-orange-400">
+        <ul className="mt-3 list-disc pl-4 text-orange-400">
           {issues.map((issue, i) => (
             <li key={i}>{describe(issue)}</li>
           ))}
         </ul>
       )}
-      {realLine}
+      {cards}
       {!entry.reactive && (
-        <div className="mt-1.5 text-neutral-500">ref: the app picks this up on its next render.</div>
+        <div className="mt-3 text-neutral-500">ref: the app picks this up on its next render.</div>
       )}
     </div>
   );
