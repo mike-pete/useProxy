@@ -1,0 +1,12 @@
+{
+  "name": "use-proxy-monorepo",
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
