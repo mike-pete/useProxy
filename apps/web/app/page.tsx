@@ -6,9 +6,15 @@ import { z } from "zod";
 
 const countSchema = z.number().max(1000);
 
+function Temp() {
+  const { value } = useProxy({ mounted: true, nested: { list: [1, 2, 3] } }, { label: "temp" });
+  return <p>temp mounted ({value.mounted ? "yes" : "no"})</p>;
+}
+
 export default function Home() {
   const [count, setCount] = useState(0);
   const [status, setStatus] = useState("");
+  const [showTemp, setShowTemp] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setCount((c) => c + 1), 1000);
@@ -16,6 +22,7 @@ export default function Home() {
   }, []);
 
   const { value, setValue, reset } = useProxy(count, { label: "count", schema: countSchema });
+  const greeting = useProxy("hello", { label: "greeting", reactive: false });
 
   return (
     <main style={{ padding: "2rem" }}>
@@ -30,6 +37,12 @@ export default function Home() {
         override with 5000
       </button>
       <button onClick={reset}>reset</button>
+      <hr />
+      <button onClick={() => greeting.setValue("changed")}>set greeting (ref, no re-render)</button>
+      <button onClick={greeting.reset}>reset greeting</button>
+      <hr />
+      <button onClick={() => setShowTemp((s) => !s)}>{showTemp ? "unmount" : "mount"} temp</button>
+      {showTemp && <Temp />}
     </main>
   );
 }

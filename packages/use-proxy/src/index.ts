@@ -1,4 +1,12 @@
-import { useCallback, useDebugValue, useRef, useState } from "react";
+import { useCallback, useDebugValue, useEffect, useId, useRef, useState } from "react";
+import { proxyStore } from "./store";
+
+export { proxyStore, useProxyEntries } from "./store";
+export type { ProxyEntry, ProxyStore } from "./store";
+
+declare const process: { env: { NODE_ENV?: string } };
+
+const DEV = process.env.NODE_ENV !== "production";
 
 /** Structural match for a zod schema (v3 and v4), so the library needs no zod dependency. */
 export interface ProxySchema<T> {
@@ -8,7 +16,7 @@ export interface ProxySchema<T> {
 }
 
 export interface UseProxyOptions<T> {
-  /** Name shown next to the hook in React DevTools and in validation warnings. */
+  /** Name shown next to the hook in React DevTools, validation warnings and the proxy store. */
   label?: string;
   /** Store the override in state (re-renders on setValue/reset) or a ref (no re-render). Defaults to true. */
   reactive?: boolean;
@@ -32,6 +40,7 @@ export function useProxy<T>(
   options: UseProxyOptions<T> = {},
 ): UseProxyResult<T> {
   const { label, reactive = true, schema } = options;
+  const id = useId();
 
   const [stateOverride, setStateOverride] = useState<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
   const refOverride = useRef<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
@@ -49,22 +58,57 @@ export function useProxy<T>(
         accepted = result.data;
       }
 
-      if (reactive) setStateOverride(() => accepted);
-      else refOverride.current = accepted;
+      if (reactive) {
+        setStateOverride(() => accepted);
+      } else {
+        refOverride.current = accepted;
+        // A ref write never renders, so tell the store directly.
+        if (DEV) {
+          proxyStore.patch(id, (e) => ({ ...e, overridden: true, override: accepted, value: accepted }));
+        }
+      }
       return true;
     },
-    [reactive, schema, label],
+    [reactive, schema, label, id],
   );
 
   const reset = useCallback(() => {
-    if (reactive) setStateOverride(NO_OVERRIDE);
-    else refOverride.current = NO_OVERRIDE;
-  }, [reactive]);
+    if (reactive) {
+      setStateOverride(NO_OVERRIDE);
+    } else {
+      refOverride.current = NO_OVERRIDE;
+      if (DEV) {
+        proxyStore.patch(id, (e) => ({ ...e, overridden: false, override: undefined, value: e.proxied }));
+      }
+    }
+  }, [reactive, id]);
 
   const override = reactive ? stateOverride : refOverride.current;
-  const value = override === NO_OVERRIDE ? valToProxy : override;
+  const overridden = override !== NO_OVERRIDE;
+  const value = overridden ? override : valToProxy;
+  const hasSchema = schema !== undefined;
 
   useDebugValue(value, (v) => (label ? `${label}: ${String(v)}` : String(v)));
+
+  // Publish after commit: render can be repeated or discarded, and must not notify other components.
+  useEffect(() => {
+    if (!DEV) return;
+    proxyStore.upsert({
+      id,
+      label,
+      reactive,
+      hasSchema,
+      proxied: valToProxy,
+      overridden,
+      override: overridden ? override : undefined,
+      value,
+    });
+  }, [id, label, reactive, hasSchema, valToProxy, overridden, override, value]);
+
+  useEffect(() => {
+    if (!DEV) return;
+    return () => proxyStore.remove(id);
+  }, [id]);
 
   return { value, setValue, reset };
 }
