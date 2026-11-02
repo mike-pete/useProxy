@@ -233,14 +233,14 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   };
 
   const realLine = entry.overridden && !diff && (
-    <div style={{ color: "#888", marginTop: 6, wordBreak: "break-all" }}>real: {format(entry.proxied)}</div>
+    <div className="mt-1.5 break-all text-neutral-500">real: {format(entry.proxied)}</div>
   );
 
   if (!editable) {
     return (
-      <div style={{ marginTop: 6, color: "#888" }}>
+      <div className="mt-1.5 text-neutral-500">
         Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
-        <div style={{ color: "#eee", wordBreak: "break-all" }}>{format(entry.value)}</div>
+        <div className="break-all text-neutral-200">{format(entry.value)}</div>
         {realLine}
       </div>
     );
@@ -249,8 +249,8 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const base = `use-proxy/${entry.id.replace(/[^a-zA-Z0-9]/g, "_")}`;
 
   return (
-    <div style={{ marginTop: 6 }}>
-      <Suspense fallback={<div style={{ color: "#888" }}>Loading editor…</div>}>
+    <div className="mt-1.5">
+      <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
         {diff ? (
           <DiffView height={height} base={base} original={original} modified={text} onMount={attach} />
         ) : (
@@ -265,8 +265,9 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
           />
         )}
       </Suspense>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+      <div className="mt-1.5 flex items-center gap-2">
         <button
+          className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800"
           onClick={() => {
             entry.reset();
             setDraft(null);
@@ -274,7 +275,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
         >
           Reset
         </button>
-        <span style={{ color: syntaxError || issues.length ? "#f90" : "#6c6" }}>
+        <span className={syntaxError || issues.length ? "text-orange-400" : "text-green-400"}>
           {syntaxError
             ? "invalid JSON · not applied"
             : issues.length
@@ -285,7 +286,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
         </span>
       </div>
       {issues.length > 0 && (
-        <ul style={{ margin: "6px 0 0", padding: "0 0 0 16px", color: "#f90" }}>
+        <ul className="mt-1.5 list-disc pl-4 text-orange-400">
           {issues.map((issue, i) => (
             <li key={i}>{describe(issue)}</li>
           ))}
@@ -293,7 +294,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
       )}
       {realLine}
       {!entry.reactive && (
-        <div style={{ color: "#888", marginTop: 6 }}>ref: the app picks this up on its next render.</div>
+        <div className="mt-1.5 text-neutral-500">ref: the app picks this up on its next render.</div>
       )}
     </div>
   );

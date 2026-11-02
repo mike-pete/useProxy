@@ -35,24 +35,24 @@ export default function Home() {
   const { value: profile } = useProxy(initialProfile, { label: "profile", schema: profileSchema });
 
   return (
-    <main style={{ padding: "2rem" }}>
-      <h1>useProxy</h1>
+    <main className="p-8">
+      <h1 className="mb-4 text-2xl font-semibold">useProxy</h1>
       <p>real: {count}</p>
       <p>proxied: {value}</p>
       <p>last set: {status || "-"}</p>
       <p>profile: {JSON.stringify(profile)}</p>
-      <button onClick={() => setStatus(setValue(999) ? "999 accepted" : "999 rejected")}>
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setStatus(setValue(999) ? "999 accepted" : "999 rejected")}>
         override with 999
       </button>
-      <button onClick={() => setStatus(setValue(5000) ? "5000 accepted" : "5000 rejected")}>
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setStatus(setValue(5000) ? "5000 accepted" : "5000 rejected")}>
         override with 5000
       </button>
-      <button onClick={reset}>reset</button>
-      <hr />
-      <button onClick={() => greeting.setValue("changed")}>set greeting (ref, no re-render)</button>
-      <button onClick={greeting.reset}>reset greeting</button>
-      <hr />
-      <button onClick={() => setShowTemp((s) => !s)}>{showTemp ? "unmount" : "mount"} temp</button>
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={reset}>reset</button>
+      <hr className="my-4 border-neutral-800" />
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => greeting.setValue("changed")}>set greeting (ref, no re-render)</button>
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={greeting.reset}>reset greeting</button>
+      <hr className="my-4 border-neutral-800" />
+      <button className="mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800" onClick={() => setShowTemp((s) => !s)}>{showTemp ? "unmount" : "mount"} temp</button>
       {showTemp && <Temp />}
     </main>
   );

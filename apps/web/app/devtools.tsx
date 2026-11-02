@@ -20,33 +20,19 @@ function Panel() {
   return (
     <aside
       ref={panel}
-      style={{
-        position: "fixed",
-        right: 12,
-        bottom: 12,
-        width: 640,
-        maxWidth: "calc(100vw - 24px)",
-        maxHeight: "75vh",
-        overflow: "auto",
-        font: "12px/1.4 ui-monospace, monospace",
-        background: "#111",
-        color: "#eee",
-        border: "1px solid #333",
-        borderRadius: 8,
-        zIndex: 2147483647,
-      }}
+      className="fixed right-3 bottom-3 z-[2147483647] max-h-[75vh] w-[640px] max-w-[calc(100vw-24px)] overflow-auto rounded-lg border border-neutral-800 bg-neutral-900 font-mono text-xs leading-snug text-neutral-200"
     >
       <button
         onClick={() => setOpen((o) => !o)}
-        style={{ all: "unset", display: "block", width: "100%", padding: "8px 10px", cursor: "pointer", fontWeight: 600 }}
+        className="block w-full cursor-pointer px-2.5 py-2 text-left font-semibold"
       >
         useProxy ({entries.length}) {open ? "▾" : "▸"}
       </button>
       {open &&
         (entries.length === 0 ? (
-          <p style={{ margin: 0, padding: "0 10px 10px", color: "#888" }}>No proxied values mounted.</p>
+          <p className="px-2.5 pb-2.5 text-neutral-500">No proxied values mounted.</p>
         ) : (
-          <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+          <ul>
             {entries.map((entry) => (
               <Row key={entry.id} entry={entry} panel={panel} />
             ))}
@@ -75,13 +61,13 @@ function Row({ entry, panel }: { entry: ProxyEntry; panel: React.RefObject<HTMLE
   };
 
   return (
-    <li style={{ padding: "8px 10px", borderTop: "1px solid #222" }}>
+    <li className="border-t border-neutral-800 px-2.5 py-2">
       <div>
         <strong>{entry.label ?? entry.id}</strong>{" "}
-        <span style={{ color: entry.overridden ? "#f90" : "#6c6" }}>
+        <span className={entry.overridden ? "text-orange-400" : "text-green-400"}>
           {entry.overridden ? "overridden" : "proxied"}
         </span>{" "}
-        <span style={{ color: "#888" }}>
+        <span className="text-neutral-500">
           {entry.reactive ? "state" : "ref"}
           {entry.schema ? " · schema" : ""}
         </span>{" "}
@@ -92,11 +78,11 @@ function Row({ entry, panel }: { entry: ProxyEntry; panel: React.RefObject<HTMLE
           onFocus={show}
           onBlur={clearHighlight}
           onClick={reveal}
-          style={{ all: "unset", cursor: "pointer", color: "#6af" }}
+          className="cursor-pointer text-sky-400"
         >
           ⌖ highlight
         </button>
-        {noDom && <span style={{ color: "#888" }}> renders no DOM</span>}
+        {noDom && <span className="text-neutral-500"> renders no DOM</span>}
       </div>
       <StateEditor entry={entry} />
     </li>
