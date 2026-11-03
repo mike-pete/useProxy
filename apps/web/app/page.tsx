@@ -17,7 +17,7 @@ const section = "h-[50vh] border-b border-neutral-800 p-8";
 const btn = "mr-2 mb-2 rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
 
 function Temp() {
-  const { value } = useProxy({ mounted: true, nested: { list: [1, 2, 3] } }, { label: "temp" });
+  const { value } = useProxy({ id: "temp", value: { mounted: true, nested: { list: [1, 2, 3] } } });
   return <p>temp mounted ({value.mounted ? "yes" : "no"})</p>;
 }
 
@@ -31,11 +31,11 @@ export default function Home() {
     return () => clearInterval(id);
   }, []);
 
-  const { value, setValue, reset } = useProxy(count, { label: "count", schema: countSchema });
-  const greeting = useProxy("hello", { label: "greeting", reactive: false });
-  const { value: status } = useProxy(statusState, { label: "status" });
-  const { value: showTemp } = useProxy(showTempState, { label: "showTemp" });
-  const { value: profile } = useProxy(initialProfile, { label: "profile", schema: profileSchema });
+  const { value, setValue, reset } = useProxy({ id: "count", value: count, schema: countSchema });
+  const greeting = useProxy({ id: "greeting", value: "hello", reactive: false });
+  const { value: status } = useProxy({ id: "status", value: statusState });
+  const { value: showTemp } = useProxy({ id: "showTemp", value: showTempState });
+  const { value: profile } = useProxy({ id: "profile", value: initialProfile, schema: profileSchema });
 
   return (
     <main>

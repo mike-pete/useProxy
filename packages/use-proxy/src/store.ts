@@ -2,8 +2,10 @@ import { useSyncExternalStore } from "react";
 import type { ProxySchema } from "./index";
 
 export interface ProxyEntry {
+  /** The id passed to useProxy. Names the entry in the devtools and MCP tools, and keys it in the store. */
   id: string;
-  label?: string;
+  /** Which hook instance owns the entry (React's useId), for finding its DOM and telling apart two hooks that share an id. */
+  instanceId: string;
   reactive: boolean;
   schema?: ProxySchema<unknown>;
   /** The value passed to useProxy. */
@@ -24,7 +26,8 @@ export interface ProxyStore {
   getSnapshot(): readonly ProxyEntry[];
   upsert(entry: ProxyEntry): void;
   patch(id: string, update: (entry: ProxyEntry) => ProxyEntry): void;
-  remove(id: string): void;
+  /** Removes the entry, unless another hook instance has since taken the id. */
+  remove(id: string, instanceId: string): void;
   clear(): void;
   /** Whether useProxy applies overrides. When off, every hook passes its value straight through. */
   isEnabled(): boolean;
@@ -48,6 +51,7 @@ function createStore(): ProxyStore {
   const entries = new Map<string, ProxyEntry>();
   const listeners = new Set<() => void>();
   const enabledListeners = new Set<() => void>();
+  const warned = new Set<string>();
   let snapshot: readonly ProxyEntry[] = EMPTY;
   let enabled = readEnabled();
 
@@ -67,6 +71,10 @@ function createStore(): ProxyStore {
     getSnapshot: () => snapshot,
     upsert(entry) {
       const current = entries.get(entry.id);
+      if (current && current.instanceId !== entry.instanceId && !warned.has(entry.id)) {
+        warned.add(entry.id);
+        console.warn(`[useProxy] more than one mounted hook uses the id "${entry.id}". Ids must be unique; the latest one wins.`);
+      }
       if (current && same(current, entry)) return;
       entries.set(entry.id, entry);
       emit();
@@ -79,8 +87,10 @@ function createStore(): ProxyStore {
       entries.set(id, next);
       emit();
     },
-    remove(id) {
-      if (entries.delete(id)) emit();
+    remove(id, instanceId) {
+      if (entries.get(id)?.instanceId !== instanceId) return;
+      entries.delete(id);
+      emit();
     },
     clear() {
       if (!entries.size) return;

@@ -267,7 +267,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     );
   }
 
-  const base = `use-proxy/${entry.id.replace(/[^a-zA-Z0-9]/g, "_")}`;
+  const base = `use-proxy/${encodeURIComponent(entry.id)}`;
 
   return (
     <div className="mt-3">

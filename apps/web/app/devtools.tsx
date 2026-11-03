@@ -54,7 +54,10 @@ function ResizeHandle({
 
 function EntryTab(props: IDockviewPanelHeaderProps<{ id: string; panel: React.RefObject<HTMLElement | null> }>) {
   const { id, panel } = props.params;
-  const show = () => showHighlight(panel.current ? findElements(id, panel.current) : []);
+  const show = () => {
+    const instanceId = proxyStore.getSnapshot().find((entry) => entry.id === id)?.instanceId;
+    if (panel.current && instanceId) showHighlight(findElements(instanceId, panel.current));
+  };
   // A tab closed under the pointer never sees mouseleave.
   useEffect(() => clearHighlight, []);
   return <DockviewDefaultTab {...props} onMouseEnter={show} onMouseLeave={clearHighlight} />;
@@ -78,13 +81,13 @@ function Panel() {
     return () => sub.dispose();
   }, [api]);
 
-  const highlight = (entry: ProxyEntry) => showHighlight(panel.current ? findElements(entry.id, panel.current) : []);
+  const highlight = (entry: ProxyEntry) => showHighlight(panel.current ? findElements(entry.instanceId, panel.current) : []);
 
   // Open the entry's tab on the right, or focus it if it's already open.
   const openEntry = (entry: ProxyEntry) => {
     const existing = api?.getPanel(entry.id);
     if (existing) existing.api.setActive();
-    else api?.addPanel({ id: entry.id, component: "entry", title: entry.label ?? entry.id, params: { id: entry.id, panel } });
+    else api?.addPanel({ id: entry.id, component: "entry", title: entry.id, params: { id: entry.id, panel } });
   };
 
   return (
@@ -137,7 +140,7 @@ function Panel() {
                 className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-neutral-800 ${active === entry.id ? "bg-neutral-800" : ""}`}
               >
                 <span className={`size-1.5 shrink-0 rounded-full ${entry.overridden ? "bg-orange-400" : "bg-green-400"}`} />
-                <span className="truncate">{entry.label ?? entry.id}</span>
+                <span className="truncate">{entry.id}</span>
               </button>
             </li>
           ))}
