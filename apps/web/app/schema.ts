@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { ProxyEntry } from "use-proxy";
+import type { JsonSchema } from "@/shared/sync";
 
 /** The schema as draft-07 JSON Schema, or undefined if it isn't a zod v4 schema or can't be expressed. */
-export function toJsonSchema(schema: ProxyEntry["schema"]): Record<string, unknown> | undefined {
+export function toJsonSchema(schema: ProxyEntry["schema"]): JsonSchema | undefined {
   if (!schema || !("_zod" in schema)) return undefined;
   try {
     return z.toJSONSchema(schema as unknown as z.ZodType, { target: "draft-07", unrepresentable: "any" }) as Record<string, unknown>;

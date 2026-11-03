@@ -1,4 +1,4 @@
-import { useCallback, useDebugValue, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useDebugValue, useEffect, useId, useSyncExternalStore } from "react";
 import { proxyStore, useProxyEnabled } from "./store";
 
 declare const process: { env: { NODE_ENV?: string } };
@@ -6,7 +6,7 @@ declare const process: { env: { NODE_ENV?: string } };
 const DEV = process.env.NODE_ENV !== "production";
 
 export { proxyStore, useProxyEnabled, useProxyEntries } from "./store";
-export type { ProxyEntry, ProxyStore } from "./store";
+export type { Override, ProxyEntry, ProxyRegistration, ProxyStore } from "./store";
 
 export interface ProxyIssue {
   path: readonly PropertyKey[];
@@ -21,7 +21,7 @@ export interface ProxySchema<T> {
 }
 
 export interface UseProxyInput<T> {
-  /** Names this proxy in the devtools and MCP tools, and keys it in the store. Must be unique among mounted hooks. */
+  /** Names this proxy in the devtools and MCP tools, and keys it in the store. Must be unique among mounted hooks: hooks that share an id share one override. */
   id: string;
   /** The value to proxy. */
   value: T;
@@ -30,8 +30,6 @@ export interface UseProxyInput<T> {
   /** Validates values passed to setValue; invalid values are rejected. Define it outside the component so setValue stays stable. */
   schema?: ProxySchema<T>;
 }
-
-const NO_OVERRIDE = Symbol("no-override");
 
 export interface UseProxyResult<T> {
   /** The override if one is set, otherwise the proxied value. */
@@ -42,16 +40,19 @@ export interface UseProxyResult<T> {
   reset: () => void;
 }
 
+const noSubscribe = () => () => {};
+const noOverride = () => undefined;
+
 export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: UseProxyInput<T>): UseProxyResult<T> {
   const instanceId = useId();
   const enabled = useProxyEnabled();
 
-  const [stateOverride, setStateOverride] = useState<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
-  const refOverride = useRef<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
+  // A non-reactive hook reads the override on each render but isn't re-rendered when it changes.
+  const held = useSyncExternalStore(reactive ? proxyStore.subscribeOverrides : noSubscribe, () => proxyStore.getOverride(id), noOverride);
 
   const setValue = useCallback(
     (next: T) => {
-      if (!enabled) return false;
+      if (!proxyStore.isEnabled()) return false;
       let accepted = next;
 
       if (schema) {
@@ -63,40 +64,18 @@ export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: 
         accepted = result.data;
       }
 
-      if (reactive) {
-        setStateOverride(() => accepted);
-      } else {
-        refOverride.current = accepted;
-        // A ref write never renders, so tell the store directly.
-        if (DEV) {
-          proxyStore.patch(id, (e) =>
-            e.instanceId === instanceId ? { ...e, overridden: true, override: accepted, value: accepted } : e,
-          );
-        }
-      }
+      proxyStore.setOverride(id, accepted);
       return true;
     },
-    [enabled, reactive, schema, id, instanceId],
+    [schema, id],
   );
 
-  const reset = useCallback(() => {
-    if (reactive) {
-      setStateOverride(NO_OVERRIDE);
-    } else {
-      refOverride.current = NO_OVERRIDE;
-      if (DEV) {
-        proxyStore.patch(id, (e) =>
-          e.instanceId === instanceId ? { ...e, overridden: false, override: undefined, value: e.proxied } : e,
-        );
-      }
-    }
-  }, [reactive, id, instanceId]);
+  const reset = useCallback(() => proxyStore.clearOverride(id), [id]);
 
-  const override = reactive ? stateOverride : refOverride.current;
   // Overrides are kept while the system is off, so turning it back on restores them.
-  const hasOverride = override !== NO_OVERRIDE;
-  const overridden = enabled && hasOverride;
-  const value = overridden ? (override as T) : valToProxy;
+  const hasOverride = held !== undefined;
+  const override = held?.value;
+  const value = enabled && hasOverride ? (override as T) : valToProxy;
 
   useDebugValue(value, (v) => `${id}: ${String(v)}`);
 
@@ -109,13 +88,10 @@ export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: 
       reactive,
       schema,
       proxied: valToProxy,
-      overridden: hasOverride,
-      override: hasOverride ? override : undefined,
-      value,
       setValue: setValue as (next: unknown) => boolean,
       reset,
     });
-  }, [id, instanceId, reactive, schema, valToProxy, hasOverride, override, value, setValue, reset]);
+  }, [id, instanceId, reactive, schema, valToProxy, setValue, reset]);
 
   useEffect(() => {
     if (!DEV) return;

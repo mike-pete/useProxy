@@ -2,19 +2,18 @@
 
 import { createRealtime, RealtimeProvider } from "@upstash/realtime/client";
 import type { InferRealtimeEvents } from "@upstash/realtime";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { proxyStore, type ProxyEntry } from "use-proxy";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { proxyStore, type Override } from "use-proxy";
 import type { realtime } from "@/server/realtime";
 import { channelFor } from "@/shared/channel";
-import { schemaToZodCode, toJsonSchema } from "./schema";
+import { bootstrapSchema, type MocksEvent } from "@/shared/sync";
+import { describe, replacer } from "./proxy-describe";
 
 const ENDPOINT = "/api/use-proxy";
 const SESSION_PARAM = "proxySession";
 const HEARTBEAT_MS = 20_000;
 // State is reported at most this often, and only when it changed.
 const THROTTLE_MS = 400;
-// A command older than this was given up on by the caller (it may have been queued while the tab was disconnected).
-const MAX_COMMAND_AGE_MS = 15_000;
 
 const { useRealtime } = createRealtime<InferRealtimeEvents<typeof realtime>>();
 
@@ -30,131 +29,90 @@ function sessionIdFromUrl(): string {
   return id;
 }
 
-/** JSON.stringify replacer for app state: keeps Maps, Sets, errors, functions and cycles readable instead of throwing. */
-function replacer() {
-  // The chain of objects being serialized, so a shared (not circular) reference is still written out in full.
-  const ancestors: unknown[] = [];
-  return function (this: unknown, _key: string, value: unknown) {
-    if (typeof value === "bigint") return `${value}n`;
-    if (typeof value === "function") return `[Function ${value.name || "anonymous"}]`;
-    if (typeof value === "symbol") return value.toString();
-    if (typeof value !== "object" || value === null) return value;
-    while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) ancestors.pop();
-    if (ancestors.includes(value)) return "[Circular]";
-    ancestors.push(value);
-    if (value instanceof Map) return { __type: "Map", entries: [...value.entries()] };
-    if (value instanceof Set) return { __type: "Set", values: [...value.values()] };
-    if (value instanceof Error) return { __type: "Error", name: value.name, message: value.message };
-    return value;
-  };
-}
+const entryById = (id: string) => proxyStore.getSnapshot().find((candidate) => candidate.id === id);
 
+const toJson = (value: unknown) => JSON.stringify(value, replacer());
+
+/** Reports whether the server took it. */
 const post = (path: string, body: object) =>
   fetch(`${ENDPOINT}/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body, replacer()),
-  }).catch(() => {});
+  }).then(
+    (response) => response.ok,
+    () => false,
+  );
 
-function describe(entry: ProxyEntry) {
-  return {
-    id: entry.id,
-    reactive: entry.reactive,
-    // An override is held, but only applies while the system is enabled.
-    overridden: entry.overridden,
-    proxied: entry.proxied,
-    override: entry.overridden ? entry.override : undefined,
-    value: entry.value,
-    schema: entry.schema ? { zod: schemaToZodCode(entry.schema), jsonSchema: toJsonSchema(entry.schema) } : undefined,
-  };
+/** What the server last confirmed this tab has reported. */
+interface Confirmed {
+  /** The mirrored entries and enabled flag, as JSON. */
+  snapshot: string;
+  /** Each held override, as JSON. */
+  overrides: Map<string, string>;
 }
 
-function find(id: unknown): ProxyEntry {
-  const entries = proxyStore.getSnapshot();
-  const entry = entries.find((candidate) => candidate.id === id);
-  if (!entry) {
-    const ids = entries.map((candidate) => candidate.id).join(", ") || "none mounted";
-    throw new Error(`No proxy with id "${String(id)}". Mounted: ${ids}`);
+/** The overrides to send (with the JSON that will count as confirmed once they are accepted) and the ids to clear. */
+function diffOverrides(overrides: ReadonlyMap<string, Override>, confirmed: ReadonlyMap<string, string>, rejected: string[]) {
+  const mocks: Record<string, unknown> = {};
+  const changed = new Map<string, string>();
+  for (const [id, { value }] of overrides) {
+    const json = toJson(value);
+    if (confirmed.get(id) === json) continue;
+    mocks[id] = value;
+    changed.set(id, json);
   }
-  return entry;
-}
-
-function run(method: string, params: Record<string, unknown>): unknown {
-  switch (method) {
-    case "set": {
-      const entry = find(params.id);
-      if (!proxyStore.isEnabled()) throw new Error("useProxy is turned off, so overrides can't be applied. Enable it first.");
-      const result = entry.schema?.safeParse(params.value);
-      if (result && !result.success) {
-        return { applied: false, issues: result.error.issues.map((issue) => ({ path: issue.path.map(String).join("."), message: issue.message })) };
-      }
-      return { applied: entry.setValue(params.value) };
-    }
-    case "reset":
-      find(params.id).reset();
-      return { reset: true };
-    case "setEnabled":
-      proxyStore.setEnabled(Boolean(params.enabled));
-      return { enabled: proxyStore.isEnabled() };
-    default:
-      throw new Error(`Unknown method "${method}"`);
-  }
+  // Confirmed overrides that are gone were reset; ones the hook's schema refused no longer apply.
+  const cleared = [...new Set([...confirmed.keys()].filter((id) => !overrides.has(id)).concat(rejected))];
+  return { mocks, changed, cleared };
 }
 
 export type SyncStatus = "connecting" | "connected" | "signed-out";
 
 function Sync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
   const [sessionId] = useState(sessionIdFromUrl);
+  // Identifies this tab, since a session can be open in several.
+  const [origin] = useState(() => crypto.randomUUID().slice(0, 8));
   // Known once the server has confirmed who is signed in.
   const [userId, setUserId] = useState<string | null>(null);
   const ready = useRef(false);
-  // Server clock minus this one, so command ages aren't thrown off by a skewed clock.
-  const skew = useRef(0);
-  // The overrides stored for this session. A hook without one gets it back (after a reload or a remount) until it is reset.
-  const stored = useRef(new Map<string, unknown>());
-  // The last override written to the server for each id, as JSON, so only changes are sent.
-  const sent = useRef(new Map<string, string>());
-  // Which hook instance held each override: the same instance letting go is a reset, a new instance is a remount.
-  const holder = useRef(new Map<string, string>());
-  const lastState = useRef("");
+  // Overrides from the server (after a reload), another tab or the MCP server, waiting for their hook to mount and the system to be on.
+  const pending = useRef(new Map<string, unknown>());
+  // Only what differs from this is sent.
+  const confirmed = useRef<Confirmed>({ snapshot: "", overrides: new Map() });
+
+  /** Hands waiting overrides to their hooks. Returns the ids whose hook rejected the value. */
+  const applyPending = useCallback(() => {
+    const rejected: string[] = [];
+    if (!proxyStore.isEnabled()) return rejected;
+    for (const [id, value] of pending.current) {
+      const entry = entryById(id);
+      if (!entry) continue;
+      pending.current.delete(id);
+      // Counts as confirmed, so a value that came from the server isn't echoed back.
+      if (entry.setValue(value)) confirmed.current.overrides.set(id, toJson(value));
+      else rejected.push(id);
+    }
+    return rejected;
+  }, []);
 
   const flush = useCallback(() => {
     if (!ready.current) return;
-    const entries = proxyStore.getSnapshot();
+    const rejected = applyPending();
+
+    const { mocks, changed, cleared } = diffOverrides(proxyStore.getOverrides(), confirmed.current.overrides, rejected);
+    const proxies = proxyStore.getSnapshot().map(describe);
     const enabled = proxyStore.isEnabled();
-    const mocks: Record<string, unknown> = {};
-    const cleared: string[] = [];
-    const forget = (id: string) => {
-      holder.current.delete(id);
-      stored.current.delete(id);
-      sent.current.delete(id);
-      cleared.push(id);
-    };
-
-    for (const entry of entries) {
-      if (entry.overridden) {
-        holder.current.set(entry.id, entry.instanceId);
-        const json = JSON.stringify(entry.override, replacer());
-        if (sent.current.get(entry.id) !== json) {
-          sent.current.set(entry.id, json);
-          stored.current.set(entry.id, entry.override);
-          mocks[entry.id] = entry.override;
-        }
-      } else if (holder.current.get(entry.id) === entry.instanceId) {
-        forget(entry.id);
-      } else if (enabled && stored.current.has(entry.id) && !entry.setValue(stored.current.get(entry.id))) {
-        // The saved value no longer passes the schema.
-        forget(entry.id);
-      }
-    }
-
-    const proxies: Record<string, unknown> = {};
-    for (const entry of entries) proxies[entry.id] = describe(entry);
-    const snapshot = JSON.stringify({ proxies, enabled }, replacer());
-    if (snapshot === lastState.current && Object.keys(mocks).length === 0 && cleared.length === 0) return;
-    lastState.current = snapshot;
-    void post("sync", { sessionId, state: { proxies, enabled, mocks, cleared } });
-  }, [sessionId]);
+    const snapshot = toJson({ proxies, enabled });
+    if (snapshot === confirmed.current.snapshot && changed.size === 0 && cleared.length === 0) return;
+    // Only what the server accepted counts as confirmed, so a failed request is retried on the next flush.
+    void post("sync", { sessionId, origin, state: { proxies, enabled, mocks, cleared } }).then((ok) => {
+      if (!ok) return;
+      confirmed.current.snapshot = snapshot;
+      changed.forEach((json, id) => confirmed.current.overrides.set(id, json));
+      cleared.forEach((id) => confirmed.current.overrides.delete(id));
+    });
+  }, [applyPending, origin, sessionId]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -165,32 +123,30 @@ function Sync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
         flush();
       }, THROTTLE_MS);
     };
-    const unsubscribe = [proxyStore.subscribe(schedule), proxyStore.subscribeEnabled(schedule)];
+    const unsubscribe = [proxyStore.subscribe(schedule), proxyStore.subscribeEnabled(schedule), proxyStore.subscribeOverrides(schedule)];
 
     let cancelled = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
-    const beat = () => void post("sync", { sessionId, url: location.href, title: document.title });
+    // Also the retry point for anything that failed to send.
+    const beat = () => {
+      void post("sync", { sessionId, origin, url: location.href, title: document.title });
+      flush();
+    };
 
     (async () => {
       const response = await fetch(`${ENDPOINT}/sync?sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
       if (cancelled || !response) return;
       if (response.status === 401) return onStatus("signed-out");
       if (!response.ok) return;
-      const body = (await response.json()) as { userId: string; mocks: Record<string, unknown> };
-      if (cancelled) return;
+      const body = bootstrapSchema.safeParse(await response.json());
+      if (cancelled || !body.success) return;
 
-      const serverTime = Date.parse(response.headers.get("date") ?? "");
-      skew.current = Number.isNaN(serverTime) ? 0 : serverTime - Date.now();
-      for (const [id, value] of Object.entries(body.mocks)) {
-        stored.current.set(id, value);
-        sent.current.set(id, JSON.stringify(value, replacer()));
-      }
+      for (const [id, value] of Object.entries(body.data.mocks)) pending.current.set(id, value);
       ready.current = true;
       onStatus("connected");
-      setUserId(body.userId);
+      setUserId(body.data.userId);
       beat();
       heartbeat = setInterval(beat, HEARTBEAT_MS);
-      flush();
     })();
 
     return () => {
@@ -200,35 +156,34 @@ function Sync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
       clearInterval(heartbeat);
       unsubscribe.forEach((off) => off());
     };
-  }, [flush, onStatus, sessionId]);
+  }, [flush, onStatus, origin, sessionId]);
+
+  // Overrides changed by another tab on this session, or through the MCP server. They go through the same path as ones restored from the server.
+  const applyRemote = (change: MocksEvent) => {
+    if (change.origin === origin) return;
+    for (const id of change.cleared) {
+      pending.current.delete(id);
+      confirmed.current.overrides.delete(id);
+      proxyStore.clearOverride(id);
+    }
+    for (const [id, value] of Object.entries(change.mocks)) pending.current.set(id, value);
+    applyPending();
+  };
 
   useRealtime({
     channels: [userId ? channelFor(userId, sessionId) : undefined],
-    events: ["command"],
-    onData: ({ data }) => {
-      if (Date.now() + skew.current - data.issuedAt > MAX_COMMAND_AGE_MS) return;
-      let reply: object;
-      try {
-        reply = { result: run(data.method, data.params) };
-      } catch (error) {
-        reply = { error: error instanceof Error ? error.message : String(error) };
-      }
-      void post("result", { commandId: data.commandId, ...reply });
+    events: ["mocks", "enabled"],
+    onData: (message) => {
+      if (message.event === "mocks") applyRemote(message.data);
+      else proxyStore.setEnabled(message.data.enabled);
     },
   });
 
   return null;
 }
 
-/** Mirrors this tab's proxied values to the cloud and applies commands from the MCP server. Renders nothing. */
+/** Mirrors this tab's proxied values to the cloud and applies override changes that arrive from the MCP server or other tabs. Renders nothing. */
 export function ProxySync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
-  // The session id comes from the URL, so this can't render on the server.
-  const client = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
-  if (!client) return null;
   return (
     <RealtimeProvider api={{ url: "/api/realtime" }}>
       <Sync onStatus={onStatus} />

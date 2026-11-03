@@ -2,11 +2,15 @@
 
 import { DockviewReact, type DockviewApi, DockviewDefaultTab, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { proxyStore, useProxyEnabled, useProxyEntries, type ProxyEntry } from "use-proxy";
 import { clearHighlight, findElements, showHighlight } from "./highlight";
-import { ProxySync, type SyncStatus } from "./proxy-sync";
+import type { SyncStatus } from "./proxy-sync";
 import { StateEditor } from "./state-editor";
+
+// It reads the session id from the URL, so it only runs in the browser.
+const ProxySync = dynamic(() => import("./proxy-sync").then((module) => module.ProxySync), { ssr: false });
 
 export function ProxyDevtools() {
   if (process.env.NODE_ENV === "production") return null;

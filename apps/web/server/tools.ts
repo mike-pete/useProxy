@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { command, listSessions, readProxies, resolveSession } from "./sessions";
+import { clearMock, setEnabled, setMock } from "./actions";
+import { listSessions, readProxies, resolveSession } from "./sessions";
 
 const page = z.string().optional().describe("Which session to use (see list_pages). Defaults to the most recently active.");
 const id = z.string().describe("The id passed to useProxy (see list_proxies).");
@@ -16,10 +17,8 @@ export function createMcpServer(userId: string): McpServer {
       return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }] };
     }
   };
-  // Reads come from what the tab last mirrored to Redis; writes are commands the tab applies and answers.
+  // Reads come from what the tab last mirrored to Redis. Writes go to Redis too, and the session's tabs pick them up.
   const read = (page?: string) => respond(async () => readProxies(userId, await resolveSession(userId, page)));
-  const write = (method: string, params: Record<string, unknown>, page?: string) =>
-    respond(async () => command(userId, await resolveSession(userId, page), method, params));
 
   server.registerTool(
     "list_pages",
@@ -54,8 +53,8 @@ export function createMcpServer(userId: string): McpServer {
     ({ id, page }) =>
       respond(async () => {
         const { proxies } = await readProxies(userId, await resolveSession(userId, page));
-        const entry = proxies.find((candidate) => (candidate as { id?: string }).id === id);
-        if (!entry) throw new Error(`No proxy with id "${id}". Mounted: ${proxies.map((p) => (p as { id: string }).id).join(", ") || "none"}`);
+        const entry = proxies.find((candidate) => candidate.id === id);
+        if (!entry) throw new Error(`No proxy with id "${id}". Mounted: ${proxies.map((proxy) => proxy.id).join(", ") || "none"}`);
         return entry;
       }),
   );
@@ -69,7 +68,7 @@ export function createMcpServer(userId: string): McpServer {
       inputSchema: { id, value: z.unknown().describe("The new value, as JSON."), page },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ id, value, page }) => write("set", { id, value }, page),
+    ({ id, value, page }) => respond(async () => setMock(userId, await resolveSession(userId, page), id, value)),
   );
 
   server.registerTool(
@@ -80,7 +79,7 @@ export function createMcpServer(userId: string): McpServer {
       inputSchema: { id, page },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ id, page }) => write("reset", { id }, page),
+    ({ id, page }) => respond(async () => clearMock(userId, await resolveSession(userId, page), id)),
   );
 
   server.registerTool(
@@ -91,7 +90,7 @@ export function createMcpServer(userId: string): McpServer {
       inputSchema: { enabled: z.boolean(), page },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ enabled, page }) => write("setEnabled", { enabled }, page),
+    ({ enabled, page }) => respond(async () => setEnabled(userId, await resolveSession(userId, page), enabled)),
   );
 
   return server;
