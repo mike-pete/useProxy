@@ -1,7 +1,7 @@
 import { useCallback, useDebugValue, useEffect, useId, useRef, useState } from "react";
-import { proxyStore } from "./store";
+import { proxyStore, useProxyEnabled } from "./store";
 
-export { proxyStore, useProxyEntries } from "./store";
+export { proxyStore, useProxyEnabled, useProxyEntries } from "./store";
 export type { ProxyEntry, ProxyStore } from "./store";
 
 declare const process: { env: { NODE_ENV?: string } };
@@ -46,12 +46,14 @@ export function useProxy<T>(
 ): UseProxyResult<T> {
   const { label, reactive = true, schema } = options;
   const id = useId();
+  const enabled = useProxyEnabled();
 
   const [stateOverride, setStateOverride] = useState<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
   const refOverride = useRef<T | typeof NO_OVERRIDE>(NO_OVERRIDE);
 
   const setValue = useCallback(
     (next: T) => {
+      if (!enabled) return false;
       let accepted = next;
 
       if (schema) {
@@ -74,7 +76,7 @@ export function useProxy<T>(
       }
       return true;
     },
-    [reactive, schema, label, id],
+    [enabled, reactive, schema, label, id],
   );
 
   const reset = useCallback(() => {
@@ -89,8 +91,10 @@ export function useProxy<T>(
   }, [reactive, id]);
 
   const override = reactive ? stateOverride : refOverride.current;
-  const overridden = override !== NO_OVERRIDE;
-  const value = overridden ? override : valToProxy;
+  // Overrides are kept while the system is off, so turning it back on restores them.
+  const hasOverride = override !== NO_OVERRIDE;
+  const overridden = enabled && hasOverride;
+  const value = overridden ? (override as T) : valToProxy;
 
   useDebugValue(value, (v) => (label ? `${label}: ${String(v)}` : String(v)));
 
@@ -103,13 +107,13 @@ export function useProxy<T>(
       reactive,
       schema,
       proxied: valToProxy,
-      overridden,
-      override: overridden ? override : undefined,
+      overridden: hasOverride,
+      override: hasOverride ? override : undefined,
       value,
       setValue: setValue as (next: unknown) => boolean,
       reset,
     });
-  }, [id, label, reactive, schema, valToProxy, overridden, override, value, setValue, reset]);
+  }, [id, label, reactive, schema, valToProxy, hasOverride, override, value, setValue, reset]);
 
   useEffect(() => {
     if (!DEV) return;

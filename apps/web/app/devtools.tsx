@@ -3,7 +3,7 @@
 import { DockviewReact, type DockviewApi, DockviewDefaultTab, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { useEffect, useRef, useState } from "react";
-import { useProxyEntries, type ProxyEntry } from "use-proxy";
+import { proxyStore, useProxyEnabled, useProxyEntries, type ProxyEntry } from "use-proxy";
 import { clearHighlight, findElements, showHighlight } from "./highlight";
 import { StateEditor } from "./state-editor";
 
@@ -62,6 +62,7 @@ function EntryTab(props: IDockviewPanelHeaderProps<{ id: string; panel: React.Re
 
 function Panel() {
   const entries = useProxyEntries();
+  const enabled = useProxyEnabled();
   const [open, setOpen] = useState(true);
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [height, setHeight] = useState(360);
@@ -102,12 +103,26 @@ function Panel() {
           className="h-1 cursor-row-resize"
         />
       )}
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="block w-full cursor-pointer px-2.5 py-2 text-left font-semibold"
-      >
-        useProxy ({entries.length}) {open ? "▾" : "▸"}
-      </button>
+      <div className="flex items-center">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="block flex-1 cursor-pointer px-2.5 py-2 text-left font-semibold"
+        >
+          useProxy ({entries.length}) {open ? "▾" : "▸"}
+        </button>
+        <button
+          role="switch"
+          aria-checked={enabled}
+          aria-label="Enable useProxy"
+          onClick={() => proxyStore.setEnabled(!enabled)}
+          className="mr-2.5 flex cursor-pointer items-center gap-2 text-neutral-400"
+        >
+          {enabled ? "on" : "off"}
+          <span className={`flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${enabled ? "bg-green-500" : "bg-neutral-600"}`}>
+            <span className={`size-3 rounded-full bg-white transition-transform ${enabled ? "translate-x-3" : ""}`} />
+          </span>
+        </button>
+      </div>
       <div className={open ? "flex border-t border-neutral-800" : "hidden"} style={{ height }}>
         <ul className="shrink-0 overflow-auto" style={{ width: sidebarWidth }}>
           {entries.length === 0 && <li className="px-3 py-2 text-neutral-500">No proxied values mounted.</li>}

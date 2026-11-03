@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactNode, useEffect, useLayoutEffect, useMemo, us
 import type { OnMount } from "@monaco-editor/react";
 import { findNodeAtLocation, parseTree, type Node } from "jsonc-parser";
 import type { editor } from "monaco-editor";
-import type { ProxyEntry, ProxyIssue } from "use-proxy";
+import { useProxyEnabled, type ProxyEntry, type ProxyIssue } from "use-proxy";
 import { format } from "./format";
 import { schemaToZodCode, toJsonSchema } from "./schema";
 
@@ -155,8 +155,12 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function StateEditor({ entry }: { entry: ProxyEntry }) {
-  const editable = useMemo(() => isPlainJson(entry.value), [entry.value]);
-  const external = useMemo(() => (editable ? JSON.stringify(entry.value, null, 2) : ""), [editable, entry.value]);
+  const enabled = useProxyEnabled();
+  const options = useMemo(() => ({ ...EDITOR_OPTIONS, readOnly: !enabled }), [enabled]);
+  // The held override stays visible while the system is off, even though the hook isn't returning it.
+  const shown = entry.overridden ? entry.override : entry.proxied;
+  const editable = useMemo(() => isPlainJson(shown), [shown]);
+  const external = useMemo(() => (editable ? JSON.stringify(shown, null, 2) : ""), [editable, shown]);
 
   // null follows the live value; a string is the user's unsent edit.
   const [draft, setDraft] = useState<string | null>(null);
@@ -257,7 +261,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     return (
       <div className="mt-1.5 text-neutral-500">
         Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
-        <div className="break-all text-neutral-200">{format(entry.value)}</div>
+        <div className="break-all text-neutral-200">{format(shown)}</div>
         {cards}
       </div>
     );
@@ -275,7 +279,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
           path={`${base}.json`}
           value={text}
           onMount={attach}
-          options={EDITOR_OPTIONS}
+          options={options}
         />
       </Suspense>
       <div className="mt-3 flex items-center gap-3">
@@ -288,8 +292,10 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
         >
           Reset
         </button>
-        <span className={syntaxError || issues.length ? "text-orange-400" : "text-green-400"}>
-          {syntaxError
+        <span className={!enabled || syntaxError || issues.length ? "text-orange-400" : "text-green-400"}>
+          {!enabled
+            ? "useProxy is off · read-only"
+            : syntaxError
             ? "invalid JSON · not applied"
             : issues.length
               ? `${issues.length} schema warning${issues.length > 1 ? "s" : ""} · not applied`

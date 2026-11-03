@@ -8,6 +8,7 @@ export interface ProxyEntry {
   schema?: ProxySchema<unknown>;
   /** The value passed to useProxy. */
   proxied: unknown;
+  /** An override is held. It only applies while the system is enabled, so `value` can differ. */
   overridden: boolean;
   override: unknown;
   /** What the hook currently returns. */
@@ -25,6 +26,20 @@ export interface ProxyStore {
   patch(id: string, update: (entry: ProxyEntry) => ProxyEntry): void;
   remove(id: string): void;
   clear(): void;
+  /** Whether useProxy applies overrides. When off, every hook passes its value straight through. */
+  isEnabled(): boolean;
+  setEnabled(enabled: boolean): void;
+  subscribeEnabled(listener: () => void): () => void;
+}
+
+const ENABLED_KEY = "use-proxy.enabled";
+
+function readEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(ENABLED_KEY) !== "0";
+  } catch {
+    return true;
+  }
 }
 
 const EMPTY: readonly ProxyEntry[] = [];
@@ -32,7 +47,9 @@ const EMPTY: readonly ProxyEntry[] = [];
 function createStore(): ProxyStore {
   const entries = new Map<string, ProxyEntry>();
   const listeners = new Set<() => void>();
+  const enabledListeners = new Set<() => void>();
   let snapshot: readonly ProxyEntry[] = EMPTY;
+  let enabled = readEnabled();
 
   const emit = () => {
     snapshot = entries.size ? [...entries.values()] : EMPTY;
@@ -70,6 +87,21 @@ function createStore(): ProxyStore {
       entries.clear();
       emit();
     },
+    isEnabled: () => enabled,
+    setEnabled(next) {
+      if (next === enabled) return;
+      enabled = next;
+      try {
+        globalThis.localStorage?.setItem(ENABLED_KEY, next ? "1" : "0");
+      } catch {
+        // Storage can be blocked; the toggle still works for this page load.
+      }
+      enabledListeners.forEach((listener) => listener());
+    },
+    subscribeEnabled(listener) {
+      enabledListeners.add(listener);
+      return () => enabledListeners.delete(listener);
+    },
   };
 }
 
@@ -82,4 +114,9 @@ export const proxyStore: ProxyStore = (globals[STORE_KEY] ??= createStore());
 /** Every mounted useProxy, live. Re-renders only the caller, never the proxied components. */
 export function useProxyEntries(): readonly ProxyEntry[] {
   return useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => EMPTY);
+}
+
+/** Whether the proxy system is on. Re-renders only when it is toggled. */
+export function useProxyEnabled(): boolean {
+  return useSyncExternalStore(proxyStore.subscribeEnabled, proxyStore.isEnabled, () => true);
 }
