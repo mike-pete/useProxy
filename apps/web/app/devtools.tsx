@@ -5,11 +5,17 @@ import "dockview-react/dist/styles/dockview.css";
 import { useEffect, useRef, useState } from "react";
 import { proxyStore, useProxyEnabled, useProxyEntries, type ProxyEntry } from "use-proxy";
 import { clearHighlight, findElements, showHighlight } from "./highlight";
+import { ProxySync } from "./proxy-sync";
 import { StateEditor } from "./state-editor";
 
 export function ProxyDevtools() {
   if (process.env.NODE_ENV === "production") return null;
-  return <Panel />;
+  return (
+    <>
+      <ProxySync />
+      <Panel />
+    </>
+  );
 }
 
 const COMPONENTS = { entry: EntryPanel };
