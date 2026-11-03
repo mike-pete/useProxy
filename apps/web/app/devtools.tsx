@@ -5,15 +5,20 @@ import "dockview-react/dist/styles/dockview.css";
 import { useEffect, useRef, useState } from "react";
 import { proxyStore, useProxyEnabled, useProxyEntries, type ProxyEntry } from "use-proxy";
 import { clearHighlight, findElements, showHighlight } from "./highlight";
-import { ProxySync } from "./proxy-sync";
+import { ProxySync, type SyncStatus } from "./proxy-sync";
 import { StateEditor } from "./state-editor";
 
 export function ProxyDevtools() {
   if (process.env.NODE_ENV === "production") return null;
+  return <Devtools />;
+}
+
+function Devtools() {
+  const [status, setStatus] = useState<SyncStatus>("connecting");
   return (
     <>
-      <ProxySync />
-      <Panel />
+      <ProxySync onStatus={setStatus} />
+      <Panel status={status} />
     </>
   );
 }
@@ -69,7 +74,7 @@ function EntryTab(props: IDockviewPanelHeaderProps<{ id: string; panel: React.Re
   return <DockviewDefaultTab {...props} onMouseEnter={show} onMouseLeave={clearHighlight} />;
 }
 
-function Panel() {
+function Panel({ status }: { status: SyncStatus }) {
   const entries = useProxyEntries();
   const enabled = useProxyEnabled();
   const [open, setOpen] = useState(true);
@@ -119,6 +124,12 @@ function Panel() {
         >
           useProxy ({entries.length}) {open ? "▾" : "▸"}
         </button>
+        {status === "signed-out" && (
+          // A normal link, so navigating (not prefetching) starts sign-in.
+          <a href="/sign-in" className="mr-3 text-orange-400 underline">
+            Sign in to connect an LLM
+          </a>
+        )}
         <button
           role="switch"
           aria-checked={enabled}

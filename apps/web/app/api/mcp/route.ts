@@ -4,7 +4,7 @@ import { createMcpServer } from "@/server/tools";
 
 // The MCP endpoint: point an MCP client at http://localhost:3000/api/mcp (Streamable HTTP).
 export async function POST(request: Request) {
-  const auth = authenticate(request);
+  const auth = await authenticate(request);
   if (auth instanceof Response) return auth;
 
   // Stateless, one server per request: there's no session to resume, and the state lives in Redis.

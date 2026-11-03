@@ -9,7 +9,7 @@ export const redis = new Redis({
 });
 
 // A request from the MCP server to a tab; the tab answers by POSTing to /api/use-proxy/result.
-export const commandSchema = z.object({ commandId: z.string(), method: z.string(), params: z.record(z.string(), z.unknown()) });
+export const commandSchema = z.object({ commandId: z.string(), issuedAt: z.number(), method: z.string(), params: z.record(z.string(), z.unknown()) });
 export type Command = z.infer<typeof commandSchema>;
 
 export const realtime = new Realtime({ redis, schema: { command: commandSchema } });

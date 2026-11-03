@@ -11,9 +11,10 @@ import { schemaToZodCode, toJsonSchema } from "./schema";
 const ENDPOINT = "/api/use-proxy";
 const SESSION_PARAM = "proxySession";
 const HEARTBEAT_MS = 20_000;
-const DEBOUNCE_MS = 150;
-// Until WorkOS, every tab belongs to the same user.
-const USER_ID = "dev";
+// State is reported at most this often, and only when it changed.
+const THROTTLE_MS = 400;
+// A command older than this was given up on by the caller (it may have been queued while the tab was disconnected).
+const MAX_COMMAND_AGE_MS = 15_000;
 
 const { useRealtime } = createRealtime<InferRealtimeEvents<typeof realtime>>();
 
@@ -100,65 +101,112 @@ function run(method: string, params: Record<string, unknown>): unknown {
   }
 }
 
-function Sync() {
+export type SyncStatus = "connecting" | "connected" | "signed-out";
+
+function Sync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
   const [sessionId] = useState(sessionIdFromUrl);
-  // Overrides held before a reload that are waiting for their hook to mount again.
-  const pending = useRef<Map<string, unknown> | null>(null);
+  // Known once the server has confirmed who is signed in.
+  const [userId, setUserId] = useState<string | null>(null);
+  const ready = useRef(false);
+  // Server clock minus this one, so command ages aren't thrown off by a skewed clock.
+  const skew = useRef(0);
+  // The overrides stored for this session. A hook without one gets it back (after a reload or a remount) until it is reset.
+  const stored = useRef(new Map<string, unknown>());
+  // The last override written to the server for each id, as JSON, so only changes are sent.
+  const sent = useRef(new Map<string, string>());
+  // Which hook instance held each override: the same instance letting go is a reset, a new instance is a remount.
+  const holder = useRef(new Map<string, string>());
+  const lastState = useRef("");
 
   const flush = useCallback(() => {
-    if (!pending.current) return;
+    if (!ready.current) return;
     const entries = proxyStore.getSnapshot();
     const enabled = proxyStore.isEnabled();
-    const restored = new Set<string>();
-    for (const entry of entries) {
-      if (enabled && pending.current.has(entry.id) && entry.setValue(pending.current.get(entry.id))) {
-        pending.current.delete(entry.id);
-        restored.add(entry.id);
-      }
-    }
-    const proxies: Record<string, unknown> = {};
     const mocks: Record<string, unknown> = {};
     const cleared: string[] = [];
+    const forget = (id: string) => {
+      holder.current.delete(id);
+      stored.current.delete(id);
+      sent.current.delete(id);
+      cleared.push(id);
+    };
+
     for (const entry of entries) {
-      proxies[entry.id] = describe(entry);
-      if (entry.overridden) mocks[entry.id] = entry.override;
-      // Not holding an override and nothing waiting to be restored: forget any stored one.
-      else if (!pending.current.has(entry.id) && !restored.has(entry.id)) cleared.push(entry.id);
+      if (entry.overridden) {
+        holder.current.set(entry.id, entry.instanceId);
+        const json = JSON.stringify(entry.override, replacer());
+        if (sent.current.get(entry.id) !== json) {
+          sent.current.set(entry.id, json);
+          stored.current.set(entry.id, entry.override);
+          mocks[entry.id] = entry.override;
+        }
+      } else if (holder.current.get(entry.id) === entry.instanceId) {
+        forget(entry.id);
+      } else if (enabled && stored.current.has(entry.id) && !entry.setValue(stored.current.get(entry.id))) {
+        // The saved value no longer passes the schema.
+        forget(entry.id);
+      }
     }
-    void post("sync", { sessionId, url: location.href, title: document.title, state: { proxies, enabled, mocks, cleared } });
+
+    const proxies: Record<string, unknown> = {};
+    for (const entry of entries) proxies[entry.id] = describe(entry);
+    const snapshot = JSON.stringify({ proxies, enabled }, replacer());
+    if (snapshot === lastState.current && Object.keys(mocks).length === 0 && cleared.length === 0) return;
+    lastState.current = snapshot;
+    void post("sync", { sessionId, state: { proxies, enabled, mocks, cleared } });
   }, [sessionId]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(flush, DEBOUNCE_MS);
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        flush();
+      }, THROTTLE_MS);
     };
     const unsubscribe = [proxyStore.subscribe(schedule), proxyStore.subscribeEnabled(schedule)];
 
     let cancelled = false;
-    fetch(`${ENDPOINT}/sync?sessionId=${encodeURIComponent(sessionId)}`)
-      .then((response) => (response.ok ? (response.json() as Promise<Record<string, unknown>>) : {}))
-      .catch(() => ({}))
-      .then((mocks) => {
-        if (cancelled) return;
-        pending.current = new Map(Object.entries(mocks));
-        flush();
-      });
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const beat = () => void post("sync", { sessionId, url: location.href, title: document.title });
 
-    const heartbeat = setInterval(() => void post("sync", { sessionId, url: location.href, title: document.title }), HEARTBEAT_MS);
+    (async () => {
+      const response = await fetch(`${ENDPOINT}/sync?sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
+      if (cancelled || !response) return;
+      if (response.status === 401) return onStatus("signed-out");
+      if (!response.ok) return;
+      const body = (await response.json()) as { userId: string; mocks: Record<string, unknown> };
+      if (cancelled) return;
+
+      const serverTime = Date.parse(response.headers.get("date") ?? "");
+      skew.current = Number.isNaN(serverTime) ? 0 : serverTime - Date.now();
+      for (const [id, value] of Object.entries(body.mocks)) {
+        stored.current.set(id, value);
+        sent.current.set(id, JSON.stringify(value, replacer()));
+      }
+      ready.current = true;
+      onStatus("connected");
+      setUserId(body.userId);
+      beat();
+      heartbeat = setInterval(beat, HEARTBEAT_MS);
+      flush();
+    })();
+
     return () => {
       cancelled = true;
+      ready.current = false;
       clearTimeout(timer);
       clearInterval(heartbeat);
       unsubscribe.forEach((off) => off());
     };
-  }, [flush, sessionId]);
+  }, [flush, onStatus, sessionId]);
 
   useRealtime({
-    channels: [channelFor(USER_ID, sessionId)],
+    channels: [userId ? channelFor(userId, sessionId) : undefined],
     events: ["command"],
     onData: ({ data }) => {
+      if (Date.now() + skew.current - data.issuedAt > MAX_COMMAND_AGE_MS) return;
       let reply: object;
       try {
         reply = { result: run(data.method, data.params) };
@@ -173,7 +221,7 @@ function Sync() {
 }
 
 /** Mirrors this tab's proxied values to the cloud and applies commands from the MCP server. Renders nothing. */
-export function ProxySync() {
+export function ProxySync({ onStatus }: { onStatus: (status: SyncStatus) => void }) {
   // The session id comes from the URL, so this can't render on the server.
   const client = useSyncExternalStore(
     () => () => {},
@@ -183,7 +231,7 @@ export function ProxySync() {
   if (!client) return null;
   return (
     <RealtimeProvider api={{ url: "/api/realtime" }}>
-      <Sync />
+      <Sync onStatus={onStatus} />
     </RealtimeProvider>
   );
 }

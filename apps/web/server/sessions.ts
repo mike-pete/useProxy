@@ -14,6 +14,9 @@ const key = {
   result: (userId: string, commandId: string) => `u:${userId}:result:${commandId}`,
 };
 
+/** Ids come from the browser and end up inside Redis key names. */
+export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,64}$/.test(id);
+
 export interface SessionMeta {
   id: string;
   url: string;
@@ -26,28 +29,37 @@ interface Outcome {
   error?: string;
 }
 
-/** Marks a tab as alive. The key expires on its own if the tab stops calling this. */
+/** Marks a tab as alive and keeps everything it stored alive too. Each key expires on its own if the tab stops calling this. */
 export async function heartbeat(userId: string, sessionId: string, info: { url?: string; title?: string }) {
   const meta = key.meta(userId, sessionId);
-  await redis.hset(meta, { url: info.url ?? "", title: info.title ?? "", lastSeen: new Date().toISOString() });
-  await redis.expire(meta, SESSION_TTL_SECS);
+  const pipeline = redis.pipeline();
+  pipeline.hset(meta, { url: info.url ?? "", title: info.title ?? "", lastSeen: new Date().toISOString() });
+  pipeline.expire(meta, SESSION_TTL_SECS);
+  pipeline.expire(key.proxies(userId, sessionId), SESSION_TTL_SECS);
+  pipeline.expire(key.mocks(userId, sessionId), MOCKS_TTL_SECS);
+  await pipeline.exec();
 }
 
-/** Stores the tab's mirrored entries, and updates which overrides it is holding. */
+interface Mirror {
+  enabled: boolean;
+  proxies: unknown[];
+}
+
+/** Stores the tab's mirrored entries (one key, replaced in a single command) and applies changes to the overrides it holds. */
 export async function sync(
   userId: string,
   sessionId: string,
   body: { proxies: Record<string, unknown>; enabled: boolean; mocks: Record<string, unknown>; cleared: string[] },
 ) {
-  const proxies = key.proxies(userId, sessionId);
   const mocks = key.mocks(userId, sessionId);
   const pipeline = redis.pipeline();
-  pipeline.del(proxies);
-  pipeline.hset(proxies, { ...body.proxies, __enabled: body.enabled });
-  pipeline.expire(proxies, SESSION_TTL_SECS);
-  if (Object.keys(body.mocks).length > 0) pipeline.hset(mocks, body.mocks);
+  const mirror: Mirror = { enabled: body.enabled, proxies: Object.values(body.proxies) };
+  pipeline.set(key.proxies(userId, sessionId), mirror, { ex: SESSION_TTL_SECS });
+  // Stored as JSON text, because a plain string like "420" would otherwise come back as the number 420.
+  const changed = Object.keys(body.mocks).length > 0;
+  if (changed) pipeline.hset(mocks, Object.fromEntries(Object.entries(body.mocks).map(([id, value]) => [id, JSON.stringify(value)])));
   if (body.cleared.length > 0) pipeline.hdel(mocks, ...body.cleared);
-  pipeline.expire(mocks, MOCKS_TTL_SECS);
+  if (changed || body.cleared.length > 0) pipeline.expire(mocks, MOCKS_TTL_SECS);
   await pipeline.exec();
 }
 
@@ -84,16 +96,16 @@ export async function resolveSession(userId: string, sessionId?: string): Promis
 }
 
 /** What the tab last mirrored: every proxied entry and whether the system is enabled. */
-export async function readProxies(userId: string, sessionId: string) {
-  const stored = (await redis.hgetall<Record<string, unknown>>(key.proxies(userId, sessionId))) ?? {};
-  const { __enabled, ...entries } = stored;
-  return { enabled: Boolean(__enabled), proxies: Object.values(entries) };
+export async function readProxies(userId: string, sessionId: string): Promise<Mirror> {
+  const mirror = await redis.get<Mirror>(key.proxies(userId, sessionId));
+  if (!mirror) throw new Error(`Session ${sessionId} hasn't reported its state yet, or its tab is asleep. Try again in a moment.`);
+  return mirror;
 }
 
 /** Sends a command to the tab and waits for its answer. */
 export async function command(userId: string, sessionId: string, method: string, params: Record<string, unknown>): Promise<unknown> {
   const commandId = crypto.randomUUID();
-  await realtime.channel(channelFor(userId, sessionId)).emit("command", { commandId, method, params });
+  await realtime.channel(channelFor(userId, sessionId)).emit("command", { commandId, issuedAt: Date.now(), method, params });
 
   const resultKey = key.result(userId, commandId);
   const deadline = Date.now() + TIMEOUT_MS;
