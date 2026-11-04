@@ -239,10 +239,28 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     setInstance(code);
   };
 
+  // The line above the editor: the value's state, with Reset beside it once there's an override to undo.
+  const label = (
+    <div className="flex items-center gap-3">
+      <span className={entry.overridden ? "text-orange-400" : "text-green-400"}>current value</span>
+      {editable && (
+        <button
+          className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800"
+          onClick={() => {
+            entry.reset();
+            setDraft(null);
+          }}
+        >
+          Reset
+        </button>
+      )}
+    </div>
+  );
+
   const realJson = isPlainJson(entry.proxied);
   const cards = (
     <Suspense fallback={null}>
-      <div className="mt-4 flex flex-wrap gap-3">
+      <div className="mt-auto flex flex-wrap gap-3 pt-4">
         <Card title="Real value">
           <CodeView value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)} language={realJson ? "json" : "plaintext"} />
         </Card>
@@ -259,9 +277,12 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
 
   if (!editable) {
     return (
-      <div className="mt-1.5 text-neutral-500">
+      <div className="flex min-h-full flex-col">
+        {label}
+        <div className="mt-1.5 text-neutral-500">
         Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
         <div className="break-all text-neutral-200">{format(shown)}</div>
+        </div>
         {cards}
       </div>
     );
@@ -270,8 +291,10 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const base = `use-proxy/${encodeURIComponent(entry.id)}`;
 
   return (
-    <div className="mt-3">
-      <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
+    <div className="flex min-h-full flex-col">
+      {label}
+      <Suspense fallback={<div className="mt-3 text-neutral-500">Loading editor…</div>}>
+        <div className="mt-2">
         <Editor
           height={height}
           language="json"
@@ -281,27 +304,17 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
           onMount={attach}
           options={options}
         />
+        </div>
       </Suspense>
-      <div className="mt-3 flex items-center gap-3">
-        <button
-          className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800"
-          onClick={() => {
-            entry.reset();
-            setDraft(null);
-          }}
-        >
-          Reset
-        </button>
-        <span className={!enabled || syntaxError || issues.length ? "text-orange-400" : "text-green-400"}>
+      {(!enabled || syntaxError || issues.length > 0) && (
+        <div className="mt-3 text-orange-400">
           {!enabled
             ? "useProxy is off · read-only"
             : syntaxError
-            ? "invalid JSON · not applied"
-            : issues.length
-              ? `${issues.length} schema warning${issues.length > 1 ? "s" : ""} · not applied`
-              : "valid"}
-        </span>
-      </div>
+              ? "invalid JSON · not applied"
+              : `${issues.length} schema warning${issues.length > 1 ? "s" : ""} · not applied`}
+        </div>
+      )}
       {issues.length > 0 && (
         <ul className="mt-3 list-disc pl-4 text-orange-400">
           {issues.map((issue, i) => (
@@ -309,10 +322,8 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
           ))}
         </ul>
       )}
+      {!entry.reactive && <div className="mt-3 text-neutral-500">ref: the app picks this up on its next render.</div>}
       {cards}
-      {!entry.reactive && (
-        <div className="mt-3 text-neutral-500">ref: the app picks this up on its next render.</div>
-      )}
     </div>
   );
 }

@@ -1,10 +1,6 @@
 import { useCallback, useDebugValue, useEffect, useId, useSyncExternalStore } from "react";
 import { proxyStore, useProxyEnabled } from "./store";
 
-declare const process: { env: { NODE_ENV?: string } };
-
-const DEV = process.env.NODE_ENV !== "production";
-
 export { proxyStore, useProxyEnabled, useProxyEntries } from "./store";
 export type { Override, ProxyEntry, ProxyRegistration, ProxyStore } from "./store";
 
@@ -81,7 +77,6 @@ export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: 
 
   // Publish after commit: render can be repeated or discarded, and must not notify other components.
   useEffect(() => {
-    if (!DEV) return;
     proxyStore.upsert({
       id,
       instanceId,
@@ -94,7 +89,6 @@ export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: 
   }, [id, instanceId, reactive, schema, valToProxy, setValue, reset]);
 
   useEffect(() => {
-    if (!DEV) return;
     return () => proxyStore.remove(id, instanceId);
   }, [id, instanceId]);
 
