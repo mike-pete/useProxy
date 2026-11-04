@@ -265,7 +265,7 @@ function Panel({ status }: { status: SyncStatus }) {
         <div className="relative min-w-0 flex-1">
           <div className="absolute inset-0">
             <DockviewReact
-              className="dockview-theme-dark"
+              className="dockview-theme-dark use-proxy-tabs"
               components={COMPONENTS}
               defaultTabComponent={EntryTab}
               onReady={(event) => setApi(event.api)}

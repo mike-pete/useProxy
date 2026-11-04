@@ -11,6 +11,9 @@ import { schemaToZodCode, toJsonSchema } from "./schema";
 const Editor = lazy(() => import("@monaco-editor/react"));
 
 const MAX_EDITOR_HEIGHT = 400;
+const MAX_CARD_WIDTH = 560;
+// The card body's horizontal padding (px-3).
+const CARD_PADDING = 24;
 
 type Monaco = Parameters<OnMount>[1];
 
@@ -118,39 +121,54 @@ interface TsApi {
 const READ_ONLY_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   ...EDITOR_OPTIONS,
   readOnly: true,
+  wordWrap: "off",
   domReadOnly: true,
   renderLineHighlight: "none",
   contextmenu: false,
   scrollbar: { vertical: "auto", horizontal: "hidden", verticalScrollbarSize: 8, alwaysConsumeMouseWheel: false },
 };
 
-/** Read-only Monaco for syntax highlighting, sized to its content. */
-function CodeView({ value, language }: { value: string; language: string }) {
-  const [height, setHeight] = useState(20);
+// Monaco's theme is global and the editable editor needs vs-dark, so the cards recolor by CSS.
+// `minWidth` is the card's natural width: beside the editor the cards stack at the widest one's width, and below it they
+// share the row, each growing from that width, so they come out even unless one's contents are much wider. Below, it
+// is capped to the row so a narrow tab never overflows.
+function Card({ title, minWidth, children }: { title: string; minWidth?: number; children: ReactNode }) {
   return (
-    <Editor
-      height={height}
-      language={language}
-      theme="vs-dark"
-      value={value}
-      beforeMount={quietTypescript}
-      onMount={(code) => {
-        const fit = () => setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
-        code.onDidContentSizeChange(fit);
-        fit();
-      }}
-      options={READ_ONLY_OPTIONS}
-    />
-  );
-}
-
-// Monaco's theme is global and the editable editor needs vs-dark, so the cards re-darken by CSS.
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="min-w-64 flex-1 overflow-hidden rounded-md border border-neutral-800 bg-neutral-950 [&_.margin]:bg-neutral-950! [&_.monaco-editor]:bg-neutral-950! [&_.monaco-editor-background]:bg-neutral-950!">
+    <section
+      style={minWidth ? ({ "--card-width": `${minWidth}px` } as React.CSSProperties) : undefined}
+      className="min-w-[min(var(--card-width),100%)] max-w-full flex-1 overflow-hidden rounded-md border border-neutral-700 bg-neutral-800 @3xl:min-w-(--card-width) @3xl:flex-none [&_.margin]:bg-neutral-800! [&_.monaco-editor]:bg-neutral-800! [&_.monaco-editor-background]:bg-neutral-800!"
+    >
       <h3 className="px-3 pt-3 pb-1 text-neutral-500">{title}</h3>
       <div className="px-3 pb-2">{children}</div>
     </section>
+  );
+}
+
+/** A card of read-only, syntax-highlighted code. It fills the card's width and reports how wide its content wants to be. */
+function CodeCard({ title, value, language }: { title: string; value: string; language: string }) {
+  const [size, setSize] = useState({ width: 80, height: 20 });
+  return (
+    <Card title={title} minWidth={size.width + CARD_PADDING}>
+      <Editor
+        height={size.height}
+        language={language}
+        theme="vs-dark"
+        value={value}
+        beforeMount={quietTypescript}
+        onMount={(code) => {
+          const fit = () => {
+            const { contentLeft, verticalScrollbarWidth } = code.getLayoutInfo();
+            setSize({
+              width: Math.min(contentLeft + code.getContentWidth() + verticalScrollbarWidth, MAX_CARD_WIDTH),
+              height: Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT),
+            });
+          };
+          code.onDidContentSizeChange(fit);
+          fit();
+        }}
+        options={READ_ONLY_OPTIONS}
+      />
+    </Card>
   );
 }
 
@@ -260,50 +278,50 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   const realJson = isPlainJson(entry.proxied);
   const cards = (
     <Suspense fallback={null}>
-      <div className="mt-auto flex flex-wrap gap-3 pt-4">
-        <Card title="Real value">
-          <CodeView value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)} language={realJson ? "json" : "plaintext"} />
-        </Card>
-        <Card title="Zod schema">
-          {zodCode ? (
-            <CodeView value={zodCode} language="typescript" />
-          ) : (
+      <div className="mt-auto flex flex-wrap gap-3 @3xl:mt-0 @3xl:flex-col @3xl:flex-nowrap @3xl:shrink-0">
+        <CodeCard
+          title="Real value"
+          value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)}
+          language={realJson ? "json" : "plaintext"}
+        />
+        {zodCode ? (
+          <CodeCard title="Zod schema" value={zodCode} language="typescript" />
+        ) : (
+          <Card title="Zod schema">
             <p className="py-2 text-neutral-500">{entry.schema ? "Not a zod v4 schema" : "No schema"}</p>
-          )}
-        </Card>
+          </Card>
+        )}
       </div>
     </Suspense>
   );
 
-  if (!editable) {
-    return (
-      <div className="flex min-h-full flex-col">
-        {label}
-        <div className="mt-1.5 text-neutral-500">
-        Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
-        <div className="break-all text-neutral-200">{format(shown)}</div>
-        </div>
+  // The editor and its notes go on the left, the cards on the right; in a narrow tab the cards drop below.
+  const layout = (main: ReactNode) => (
+    <div className="@container flex min-h-full flex-col">
+      {label}
+      <div className="mt-2 flex flex-1 flex-col gap-4 @3xl:flex-row @3xl:items-start">
+        <div className="min-w-0 @3xl:flex-1">{main}</div>
         {cards}
       </div>
+    </div>
+  );
+
+  if (!editable) {
+    return layout(
+      <div className="text-neutral-500">
+        Read-only: this value has types JSON can&apos;t represent (functions, Dates, Maps, undefined, cycles…).
+        <div className="break-all text-neutral-200">{format(shown)}</div>
+      </div>,
     );
   }
 
   const base = `use-proxy/${encodeURIComponent(entry.id)}`;
 
-  return (
-    <div className="flex min-h-full flex-col">
-      {label}
-      <Suspense fallback={<div className="mt-3 text-neutral-500">Loading editor…</div>}>
-        <div className="mt-2">
-        <Editor
-          height={height}
-          language="json"
-          theme="vs-dark"
-          path={`${base}.json`}
-          value={text}
-          onMount={attach}
-          options={options}
-        />
+  return layout(
+    <>
+      <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
+        <div className="[&_.margin]:bg-neutral-950! [&_.monaco-editor]:bg-neutral-950! [&_.monaco-editor-background]:bg-neutral-950!">
+          <Editor height={height} language="json" theme="vs-dark" path={`${base}.json`} value={text} onMount={attach} options={options} />
         </div>
       </Suspense>
       {(!enabled || syntaxError || issues.length > 0) && (
@@ -323,7 +341,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
         </ul>
       )}
       {!entry.reactive && <div className="mt-3 text-neutral-500">ref: the app picks this up on its next render.</div>}
-      {cards}
-    </div>
+    </>,
   );
 }
