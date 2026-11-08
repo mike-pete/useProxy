@@ -14,3 +14,8 @@ html {
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--color-neutral-900);
   --dv-tab-divider-color: var(--color-neutral-800);
 }
+
+/* Line numbers hug the left edge, in line with the text beside the editors. */
+.monaco-editor .line-numbers {
+  text-align: left !important;
+}

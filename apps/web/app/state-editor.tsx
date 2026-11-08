@@ -40,9 +40,10 @@ function syncJsonSchemas(monaco: Monaco) {
 const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   minimap: { enabled: false },
   lineNumbers: "on",
-  lineNumbersMinChars: 2,
+  lineNumbersMinChars: 1,
+  lineDecorationsWidth: 8,
   glyphMargin: false,
-  padding: { top: 8, bottom: 8 },
+  padding: { top: 4, bottom: 4 },
   overviewRulerLanes: 0,
   hideCursorInOverviewRuler: true,
   overviewRulerBorder: false,
@@ -81,6 +82,54 @@ function isPlainJson(value: unknown, path = new Set<object>()): boolean {
     default:
       return false;
   }
+}
+
+interface Filler {
+  id: string;
+  /** The last real line the zone follows, and how many numbered blank rows it draws. */
+  after: number;
+  lines: number;
+}
+
+/**
+ * Continues the line numbers down the empty space below the text, so the editor reads as filling its area. The numbers
+ * live in a view zone sized to exactly the leftover height, so they never add scroll and never touch the value.
+ */
+function fillWithLineNumbers(code: editor.ICodeEditor, monaco: Monaco) {
+  const { EditorOption } = monaco.editor;
+  const state: { filler: Filler | null } = { filler: null };
+
+  const update = () => {
+    const model = code.getModel();
+    if (!model) return;
+    const lineHeight = code.getOption(EditorOption.lineHeight);
+    const { filler } = state;
+    // The content height includes the zone's own, so take it out to see how much room the text leaves.
+    const textHeight = code.getContentHeight() - (filler ? filler.lines * lineHeight : 0);
+    const lines = Math.max(0, Math.floor((code.getLayoutInfo().height - textHeight) / lineHeight));
+    const after = model.getLineCount();
+    if (filler ? filler.lines === lines && filler.after === after : lines === 0) return;
+
+    code.changeViewZones((accessor) => {
+      if (filler) accessor.removeZone(filler.id);
+      state.filler = null;
+      if (lines === 0) return;
+      const { fontFamily, fontSize } = code.getOption(EditorOption.fontInfo);
+      const margin = document.createElement("div");
+      Object.assign(margin.style, { color: "#858585", fontFamily, fontSize: `${fontSize}px`, lineHeight: `${lineHeight}px`, userSelect: "none" });
+      for (let i = 1; i <= lines; i++) {
+        const row = document.createElement("div");
+        row.textContent = String(after + i);
+        margin.append(row);
+      }
+      const id = accessor.addZone({ afterLineNumber: after, heightInPx: lines * lineHeight, domNode: document.createElement("div"), marginDomNode: margin });
+      state.filler = { id, after, lines };
+    });
+  };
+
+  code.onDidContentSizeChange(update);
+  code.onDidLayoutChange(update);
+  update();
 }
 
 /** The node an issue points at, or its closest ancestor (a missing key points at its parent object). */
@@ -128,47 +177,78 @@ const READ_ONLY_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   scrollbar: { vertical: "auto", horizontal: "hidden", verticalScrollbarSize: 8, alwaysConsumeMouseWheel: false },
 };
 
-// Monaco's theme is global and the editable editor needs vs-dark, so the cards recolor by CSS.
-// `minWidth` is the card's natural width: beside the editor the cards stack at the widest one's width, and below it they
-// share the row, each growing from that width, so they come out even unless one's contents are much wider. Below, it
-// is capped to the row so a narrow tab never overflows.
-function Card({ title, minWidth, children }: { title: string; minWidth?: number; children: ReactNode }) {
+/** Read-only, syntax-highlighted code that fills its container and reports how wide its content wants to be. */
+function CodeView({ value, language, onWidth }: { value: string; language: string; onWidth: (width: number) => void }) {
+  const [height, setHeight] = useState(20);
   return (
-    <section
-      style={minWidth ? ({ "--card-width": `${minWidth}px` } as React.CSSProperties) : undefined}
-      className="min-w-[min(var(--card-width),100%)] max-w-full flex-1 overflow-hidden rounded-md border border-neutral-700 bg-neutral-800 @3xl:min-w-(--card-width) @3xl:flex-none [&_.margin]:bg-neutral-800! [&_.monaco-editor]:bg-neutral-800! [&_.monaco-editor-background]:bg-neutral-800!"
-    >
-      <h3 className="px-3 pt-3 pb-1 text-neutral-500">{title}</h3>
-      <div className="px-3 pb-2">{children}</div>
-    </section>
+    <Editor
+      height={height}
+      language={language}
+      theme="vs-dark"
+      value={value}
+      beforeMount={quietTypescript}
+      onMount={(code) => {
+        const fit = () => {
+          const { contentLeft, verticalScrollbarWidth } = code.getLayoutInfo();
+          onWidth(Math.min(contentLeft + code.getContentWidth() + verticalScrollbarWidth, MAX_CARD_WIDTH));
+          setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
+        };
+        code.onDidContentSizeChange(fit);
+        fit();
+      }}
+      options={READ_ONLY_OPTIONS}
+    />
   );
 }
 
-/** A card of read-only, syntax-highlighted code. It fills the card's width and reports how wide its content wants to be. */
-function CodeCard({ title, value, language }: { title: string; value: string; language: string }) {
-  const [size, setSize] = useState({ width: 80, height: 20 });
+/** One half of the info card. `width` is its content's natural width, which it won't shrink below (except to fit its row). */
+function Section({ title, width, children }: { title: string; width: number; children: ReactNode }) {
   return (
-    <Card title={title} minWidth={size.width + CARD_PADDING}>
-      <Editor
-        height={size.height}
-        language={language}
-        theme="vs-dark"
-        value={value}
-        beforeMount={quietTypescript}
-        onMount={(code) => {
-          const fit = () => {
-            const { contentLeft, verticalScrollbarWidth } = code.getLayoutInfo();
-            setSize({
-              width: Math.min(contentLeft + code.getContentWidth() + verticalScrollbarWidth, MAX_CARD_WIDTH),
-              height: Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT),
-            });
-          };
-          code.onDidContentSizeChange(fit);
-          fit();
-        }}
-        options={READ_ONLY_OPTIONS}
-      />
-    </Card>
+    <div
+      style={{ "--section-width": `${width + CARD_PADDING}px` } as React.CSSProperties}
+      className="min-w-[min(var(--section-width),100%)] flex-1 bg-neutral-800 @3xl:min-w-(--section-width)"
+    >
+      <h3 className="px-3 pt-3 pb-1 text-neutral-500">{title}</h3>
+      <div className="px-3 pb-2">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * The real value and the zod schema, as one card with a divider (the 1px gap between sections, so it follows them when
+ * they wrap). Beside the editor the sections stack at the wider one's width. Below it they share the row, each growing
+ * from its natural width, so they come out even unless one's contents are much wider, and wrap if they don't fit.
+ */
+function InfoCard({ entry }: { entry: ProxyEntry }) {
+  const [widths, setWidths] = useState({ real: 0, schema: 0 });
+  const zodCode = useMemo(() => schemaToZodCode(entry.schema), [entry.schema]);
+  const realJson = isPlainJson(entry.proxied);
+
+  // Monaco's theme is global and the editable editor needs vs-dark, so the card recolors it by CSS. The card clips its
+  // corners without becoming a scroll container (overflow-hidden would let it shrink below its content and hide the rest).
+  return (
+    <Suspense fallback={null}>
+      <section className="mt-auto flex min-h-min flex-wrap gap-px overflow-clip rounded-md border border-neutral-700 bg-neutral-700 @3xl:mt-0 @3xl:shrink-0 @3xl:flex-col @3xl:flex-nowrap [&_.margin]:bg-neutral-800! [&_.monaco-editor]:bg-neutral-800! [&_.monaco-editor-background]:bg-neutral-800!">
+        <Section title="Real value" width={widths.real}>
+          <CodeView
+            value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)}
+            language={realJson ? "json" : "plaintext"}
+            onWidth={(real) => setWidths((current) => (current.real === real ? current : { ...current, real }))}
+          />
+        </Section>
+        <Section title="Zod schema" width={widths.schema}>
+          {zodCode ? (
+            <CodeView
+              value={zodCode}
+              language="typescript"
+              onWidth={(schema) => setWidths((current) => (current.schema === schema ? current : { ...current, schema }))}
+            />
+          ) : (
+            <p className="py-2 text-neutral-500">{entry.schema ? "Not a zod v4 schema" : "No schema"}</p>
+          )}
+        </Section>
+      </section>
+    </Suspense>
   );
 }
 
@@ -185,7 +265,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   if (draft !== null && draft === external) setDraft(null);
 
   const [instance, setInstance] = useState<editor.ICodeEditor | null>(null);
-  const [height, setHeight] = useState(60);
   const monaco = useRef<Monaco | null>(null);
 
   const text = draft ?? external;
@@ -199,8 +278,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   });
 
   const jsonSchema = useMemo(() => toJsonSchema(entry.schema), [entry.schema]);
-  const zodCode = useMemo(() => schemaToZodCode(entry.schema), [entry.schema]);
-
   const { syntaxError, issues } = useMemo(() => validate(text, entry.schema), [text, entry.schema]);
 
   // Zod issues become warning squiggles on the field they name.
@@ -243,8 +320,6 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
 
   const attach = (code: editor.ICodeEditor, instanceMonaco: Parameters<OnMount>[1]) => {
     monaco.current = instanceMonaco;
-    const fit = () => setHeight(Math.min(code.getContentHeight(), MAX_EDITOR_HEIGHT));
-    code.onDidContentSizeChange(fit);
     code.onDidChangeModelContent(() => {
       const value = code.getValue();
       if (value === textRef.current) return;
@@ -253,7 +328,7 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
       const { parsed, syntaxError, issues } = validate(value, entryRef.current.schema);
       if (!syntaxError && issues.length === 0) entryRef.current.setValue(parsed);
     });
-    fit();
+    fillWithLineNumbers(code, instanceMonaco);
     setInstance(code);
   };
 
@@ -275,33 +350,13 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
     </div>
   );
 
-  const realJson = isPlainJson(entry.proxied);
-  const cards = (
-    <Suspense fallback={null}>
-      <div className="mt-auto flex flex-wrap gap-3 @3xl:mt-0 @3xl:flex-col @3xl:flex-nowrap @3xl:shrink-0">
-        <CodeCard
-          title="Real value"
-          value={realJson ? JSON.stringify(entry.proxied, null, 2) : format(entry.proxied)}
-          language={realJson ? "json" : "plaintext"}
-        />
-        {zodCode ? (
-          <CodeCard title="Zod schema" value={zodCode} language="typescript" />
-        ) : (
-          <Card title="Zod schema">
-            <p className="py-2 text-neutral-500">{entry.schema ? "Not a zod v4 schema" : "No schema"}</p>
-          </Card>
-        )}
-      </div>
-    </Suspense>
-  );
-
-  // The editor and its notes go on the left, the cards on the right; in a narrow tab the cards drop below.
+  // The editor and its notes go on the left, the card on the right; in a narrow tab the card drops below.
   const layout = (main: ReactNode) => (
-    <div className="@container flex min-h-full flex-col">
+    <div className="@container flex h-full flex-col">
       {label}
-      <div className="mt-2 flex flex-1 flex-col gap-4 @3xl:flex-row @3xl:items-start">
-        <div className="min-w-0 @3xl:flex-1">{main}</div>
-        {cards}
+      <div className="mt-2 flex min-h-0 flex-1 flex-col gap-4 @3xl:flex-row">
+        <div className="flex min-h-20 min-w-0 flex-1 flex-col">{main}</div>
+        <InfoCard entry={entry} />
       </div>
     </div>
   );
@@ -320,8 +375,8 @@ export function StateEditor({ entry }: { entry: ProxyEntry }) {
   return layout(
     <>
       <Suspense fallback={<div className="text-neutral-500">Loading editor…</div>}>
-        <div className="[&_.margin]:bg-neutral-950! [&_.monaco-editor]:bg-neutral-950! [&_.monaco-editor-background]:bg-neutral-950!">
-          <Editor height={height} language="json" theme="vs-dark" path={`${base}.json`} value={text} onMount={attach} options={options} />
+        <div className="min-h-16 flex-1 [&_.margin]:bg-neutral-950! [&_.monaco-editor]:bg-neutral-950! [&_.monaco-editor-background]:bg-neutral-950!">
+          <Editor height="100%" language="json" theme="vs-dark" path={`${base}.json`} value={text} onMount={attach} options={options} />
         </div>
       </Suspense>
       {(!enabled || syntaxError || issues.length > 0) && (
