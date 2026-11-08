@@ -1,6 +1,8 @@
 import { useCallback, useDebugValue, useEffect, useId, useSyncExternalStore } from "react";
+import { startConnector } from "./connect";
 import { proxyStore, useProxyEnabled } from "./store";
 
+export { configureProxy } from "./config";
 export { proxyStore, useProxyEnabled, useProxyEntries } from "./store";
 export type { Override, ProxyEntry, ProxyRegistration, ProxyStore } from "./store";
 
@@ -17,7 +19,7 @@ export interface ProxySchema<T> {
 }
 
 export interface UseProxyInput<T> {
-  /** Names this proxy in the devtools and MCP tools, and keys it in the store. Must be unique among mounted hooks: hooks that share an id share one override. */
+  /** Names this proxy to the CLI, and keys it in the store. Must be unique among mounted hooks: hooks that share an id share one override. */
   id: string;
   /** The value to proxy. */
   value: T;
@@ -77,6 +79,7 @@ export function useProxy<T>({ id, value: valToProxy, reactive = true, schema }: 
 
   // Publish after commit: render can be repeated or discarded, and must not notify other components.
   useEffect(() => {
+    startConnector();
     proxyStore.upsert({
       id,
       instanceId,
