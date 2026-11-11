@@ -39,7 +39,7 @@ Commands (run each as \`npx ${PACKAGE} <command>\`):
 - disable / enable: turn all overrides off or on
 - pages: tabs connected to the server
 
-The demo page has these ids: headline (a string), user and todos. Start with \`list\`, then \`get\` an id before you \`set\` it so your JSON matches its schema.\n\nYour first task: set \`user\` so its name is my name, the person you're talking to, and its email is my email if you know it. Keep its other fields. If you don't know my name, make your best guess from what you know about me (git config, account email, prior conversation) and don't ask. Then set \`todos\` with the first two tasks checked off, keeping every task as it is otherwise. Reset everything when I say so.`;
+The demo page has these ids: headline (a string), user and todos. Start with \`list\`, then \`get\` an id before you \`set\` it so your JSON matches its schema.\n\nYour first task: set \`user\` so its name is my name, the person you're talking to, its email is my email if you know it, and its role is \"admin\". Keep its other fields. If you don't know my name, make your best guess from what you know about me (git config, account email, prior conversation) and don't ask. Then set \`todos\` with the first two tasks checked off, keeping every task as it is otherwise. Reset everything when I say so.`;
 
 export function CopyPrompt() {
   const { copied, copy } = useCopy(LLM_PROMPT);

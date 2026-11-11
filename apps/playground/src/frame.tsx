@@ -44,7 +44,7 @@ export function StateEditor() {
     <Window
       bar={
         <div className="flex min-w-0 flex-1 items-center justify-between">
-          <span className="font-mono text-xs text-paper/70">state.json</span>
+          <span className="font-mono text-xs text-paper/70">application state</span>
           {mocked && <Pill>mocked</Pill>}
         </div>
       }

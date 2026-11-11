@@ -7,12 +7,12 @@ import { CopyPrompt } from "./ui";
 const user = z.object({
   name: z.string(),
   email: z.email(),
-  role: z.enum(["admin", "member", "guest"]),
+  role: z.enum(["admin", "user", "guest"]),
   avatar: z.string().nullable(),
 });
 const todos = z.array(z.object({ id: z.number(), text: z.string(), done: z.boolean() }));
 
-const realUser = { name: "John Doe", email: "john@example.com", role: "admin" as const, avatar: null };
+const realUser = { name: "John Doe", email: "john@example.com", role: "user" as const, avatar: null };
 const realTodos = [
   { id: 1, text: "Run the test prompt above", done: false },
   { id: 2, text: "Mock new data for this page", done: false },
