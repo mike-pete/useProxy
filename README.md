@@ -168,14 +168,15 @@ The rendering is best effort. Refinements and transforms show as placeholders, a
 For building your own tooling on top of the store:
 
 ```ts
-import { proxyStore, useProxyEntries, useProxyEnabled } from "@mike.pete/useproxy";
+import { proxyStore, useProxyEntries, useProxyEnabled, useProxyConnected } from "@mike.pete/useproxy";
 ```
 
 | Export | What it is |
 | --- | --- |
 | `useProxyEntries()` | Hook returning every mounted proxy, live (`id`, `proxied`, `value`, `override`, `overridden`, `schema`, `setValue`, `reset`). Re-renders only the caller. |
 | `useProxyEnabled()` | Hook returning whether the proxy system is on. |
-| `proxyStore` | The store itself: `getSnapshot`, `subscribe`, `setOverride(id, value)`, `clearOverride(id)`, `getOverrides`, `isEnabled`, `setEnabled`. One store per page, shared even if the package is loaded twice. |
+| `useProxyConnected()` | Hook returning whether the page has an open connection to a `useproxy serve` process. It turns `true` when the event stream opens and `false` on an error, then back to `true` when the browser reconnects. It stays `false` when no port was found or the connector is off. Re-renders only the caller. |
+| `proxyStore` | The store itself: `getSnapshot`, `subscribe`, `setOverride(id, value)`, `clearOverride(id)`, `getOverrides`, `isEnabled`, `setEnabled`, `isConnected`, `subscribeConnected`. One store per page, shared even if the package is loaded twice. |
 
 `proxyStore.setOverride` does not validate. Go through an entry's `setValue` when you want the schema applied.
 
