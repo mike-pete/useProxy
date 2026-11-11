@@ -76,7 +76,7 @@ function LiveCard() {
                 type="button"
                 aria-label={`Delete "${todo.text}"`}
                 onClick={() => remove(todo.id)}
-                className="px-1.5 font-bold opacity-0 group-hover:opacity-100 hover:text-third focus-visible:opacity-100"
+                className="px-1.5 font-bold opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 hover:text-third focus-visible:opacity-100"
               >
                 ×
               </button>
@@ -112,10 +112,10 @@ export function Demo() {
         <CopyPrompt />
       </div>
       <div className="mt-16 grid gap-6 lg:h-[440px] lg:grid-cols-2">
-        <div className="h-[360px] lg:h-full">
+        <div className="h-[360px] min-w-0 lg:h-full">
           <StateEditor />
         </div>
-        <div className="h-[440px] lg:h-full">
+        <div className="h-[440px] min-w-0 lg:h-full">
           <BrowserFrame>
             <LiveCard />
           </BrowserFrame>
