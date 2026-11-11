@@ -1,6 +1,6 @@
 {
   "name": "@mike.pete/useproxy",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Mock any state in a running React page from the command line, so an LLM can work on the UI without a backend.",
   "keywords": [
     "react",
