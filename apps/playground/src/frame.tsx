@@ -71,9 +71,7 @@ const json = (entries: readonly ProxyEntry[], pick: (entry: ProxyEntry) => unkno
 /** Every proxied value as JSON: what the page really has, with what it shows now laid over it as a stacked diff. */
 export function StateEditor() {
   const entries = useProxyEntries();
-  const enabled = useProxyEnabled();
   const connected = useProxyConnected();
-  const mocked = entries.some((entry) => entry.overridden);
 
   return (
     <Window
@@ -81,12 +79,12 @@ export function StateEditor() {
         <div className="flex min-w-0 flex-1 items-center justify-between">
           <span className="font-mono text-xs text-paper/70">application state</span>
           <div className="flex items-center gap-2">
+            {connected && <MockSwitch />}
             <Tip label={connected ? "Connected to the server" : "Not connected to a server"}>
               <span tabIndex={0} className="flex size-4 items-center justify-center outline-none">
                 <i className={`size-2.5 rounded-full border-2 border-paper ${connected ? "bg-third" : ""}`} />
               </span>
             </Tip>
-            {(mocked || connected) && <MockSwitch />}
           </div>
         </div>
       }
