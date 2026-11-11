@@ -66,12 +66,15 @@ export function StateEditor() {
           <span className="font-mono text-xs text-paper/70">application state</span>
           <div className="flex items-center gap-2">
             {mocked && enabled && <Pill>mocked</Pill>}
-            <i
-              role="img"
-              aria-label={connected ? "Connected to the server" : "Not connected to a server"}
-              title={connected ? "Connected to the server" : "Not connected to a server"}
-              className={`size-2.5 shrink-0 rounded-full border-2 ${connected ? "border-paper bg-second" : "border-paper"}`}
-            />
+            <span tabIndex={0} className="group relative flex size-4 items-center justify-center outline-none">
+              <i className={`size-2.5 rounded-full border-2 border-paper ${connected ? "bg-second" : ""}`} />
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute top-full right-0 z-10 mt-2 hidden rounded-md border-2 border-paper bg-ink px-2 py-1 font-mono text-xs whitespace-nowrap text-paper group-hover:block group-focus-visible:block"
+              >
+                {connected ? "Connected to the server" : "Not connected to a server"}
+              </span>
+            </span>
             {(mocked || connected) && <MockSwitch />}
           </div>
         </div>
