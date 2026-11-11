@@ -1,6 +1,6 @@
 {
   "name": "@mike.pete/useproxy",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Mock any state in a running React page from the command line, so an LLM can work on the UI without a backend.",
   "keywords": [
     "react",
@@ -39,7 +39,7 @@
   "scripts": {
     "build": "rm -rf dist && esbuild src/index.ts --bundle --format=esm --external:react --sourcemap --outfile=dist/index.js && esbuild src/index.ts --bundle --format=cjs --external:react --sourcemap --outfile=dist/index.cjs && esbuild src/cli/bin.ts --bundle --platform=node --format=esm --target=node18 --outfile=dist/cli.js && tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "prepublishOnly": "pnpm build"
+    "prepublishOnly": "cp ../../README.md README.md && pnpm build"
   },
   "repository": {
     "type": "git",

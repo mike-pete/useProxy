@@ -6,3 +6,4 @@ next-env.d.ts
 .DS_Store
 .vercel
 .env*
+packages/useproxy/README.md

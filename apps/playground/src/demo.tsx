@@ -104,9 +104,11 @@ function LiveCard() {
 export function Demo() {
   return (
     <section className="mx-auto w-full max-w-5xl px-6 pt-20 pb-24">
-      <h2 className="mb-10 inline-block rounded-md bg-accent px-2 py-0.5 font-mono text-sm font-bold text-ink uppercase">This page uses it</h2>
       <div className="space-y-3">
-        <h3 className="text-lg font-bold">Hand this to your LLM</h3>
+        <h2 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-lg font-bold">
+          <span className="rounded-md bg-accent px-2 py-0.5 font-mono text-sm text-ink uppercase">This page uses it</span>
+          <span>Try it out with the prompt below:</span>
+        </h2>
         <CopyPrompt />
       </div>
       <div className="mt-12 grid gap-6 lg:h-[440px] lg:grid-cols-2">
