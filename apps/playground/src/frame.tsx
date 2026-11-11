@@ -1,6 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { proxyStore, useProxyConnected, useProxyEnabled, useProxyEntries, type ProxyEntry } from "@mike.pete/useproxy";
-import { Pill } from "./ui";
 
 // Monaco is large, so it loads after the page has painted.
 const DiffEditor = lazy(() => import("@monaco-editor/react").then((module) => ({ default: module.DiffEditor })));
@@ -33,20 +32,37 @@ export function BrowserFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** Wraps a small control with a tooltip that shows on hover or keyboard focus. */
+function Tip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="group relative flex items-center justify-center">
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute top-full right-0 z-10 mt-2 hidden rounded-md border-2 border-paper bg-ink px-2 py-1 font-mono text-xs whitespace-nowrap text-paper group-focus-within:block group-hover:block"
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
 /** Turns every mock on or off. Overrides are kept while it is off. */
 function MockSwitch() {
   const enabled = useProxyEnabled();
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label="Apply mocks"
-      onClick={() => proxyStore.setEnabled(!enabled)}
-      className={`flex h-5 w-9 shrink-0 items-center rounded-md border-2 border-paper p-0.5 ${enabled ? "justify-end bg-second" : "justify-start bg-ink/50"}`}
+    <Tip label={enabled ? "Mocks on" : "Mocks off"}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label="Apply mocks"
+        onClick={() => proxyStore.setEnabled(!enabled)}
+        className={`flex h-5 w-9 shrink-0 items-center rounded-md border-2 border-paper p-0.5 ${enabled ? "justify-end bg-second" : "justify-start bg-ink/50"}`}
     >
-      <i className={`size-2.5 rounded-sm ${enabled ? "bg-ink" : "bg-paper/60"}`} />
+        <i className={`size-2.5 rounded-sm ${enabled ? "bg-ink" : "bg-paper/60"}`} />
     </button>
+    </Tip>
   );
 }
 
@@ -65,16 +81,11 @@ export function StateEditor() {
         <div className="flex min-w-0 flex-1 items-center justify-between">
           <span className="font-mono text-xs text-paper/70">application state</span>
           <div className="flex items-center gap-2">
-            {mocked && enabled && <Pill>mocked</Pill>}
-            <span tabIndex={0} className="group relative flex size-4 items-center justify-center outline-none">
-              <i className={`size-2.5 rounded-full border-2 border-paper ${connected ? "bg-third" : ""}`} />
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute top-full right-0 z-10 mt-2 hidden rounded-md border-2 border-paper bg-ink px-2 py-1 font-mono text-xs whitespace-nowrap text-paper group-hover:block group-focus-visible:block"
-              >
-                {connected ? "Connected to the server" : "Not connected to a server"}
+            <Tip label={connected ? "Connected to the server" : "Not connected to a server"}>
+              <span tabIndex={0} className="flex size-4 items-center justify-center outline-none">
+                <i className={`size-2.5 rounded-full border-2 border-paper ${connected ? "bg-third" : ""}`} />
               </span>
-            </span>
+            </Tip>
             {(mocked || connected) && <MockSwitch />}
           </div>
         </div>
