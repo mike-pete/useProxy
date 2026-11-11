@@ -1,4 +1,4 @@
-/** The wire format between a page (connect.ts) and a `use-proxy serve` process. JSON over a WebSocket. */
+/** The wire format between a page (connect.ts) and a `useproxy serve` process. Pages receive `ServerMessage`s as server-sent events and send `PageMessage`s as POSTs. */
 
 /** One proxied value, as a page reports it. */
 export interface ProxyDescription {

@@ -51,11 +51,14 @@ export interface ProxyStore {
   subscribeEnabled(listener: () => void): () => void;
 }
 
-const ENABLED_KEY = "use-proxy.enabled";
+const ENABLED_KEY = "useproxy.enabled";
+
+// Touching localStorage outside a browser (SSR, or Node importing the package) can warn, so only a window gets to.
+const storage = (): Storage | undefined => (typeof window === "undefined" ? undefined : window.localStorage);
 
 function readEnabled(): boolean {
   try {
-    return globalThis.localStorage?.getItem(ENABLED_KEY) !== "0";
+    return storage()?.getItem(ENABLED_KEY) !== "0";
   } catch {
     return true;
   }
@@ -143,7 +146,7 @@ function createStore(): ProxyStore {
       if (next === enabled) return;
       enabled = next;
       try {
-        globalThis.localStorage?.setItem(ENABLED_KEY, next ? "1" : "0");
+        storage()?.setItem(ENABLED_KEY, next ? "1" : "0");
       } catch {
         // Storage can be blocked; the toggle still works for this page load.
       }
@@ -158,7 +161,7 @@ function createStore(): ProxyStore {
 }
 
 // One store per page, shared by duplicate copies of the package and across HMR.
-const STORE_KEY = Symbol.for("use-proxy.store");
+const STORE_KEY = Symbol.for("useproxy.store");
 const globals = globalThis as unknown as Record<symbol, ProxyStore | undefined>;
 
 export const proxyStore: ProxyStore = (globals[STORE_KEY] ??= createStore());

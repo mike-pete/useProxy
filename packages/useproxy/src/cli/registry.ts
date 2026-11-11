@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Running servers are recorded here so client commands can find them without a port. */
-const DIR = join(tmpdir(), "use-proxy-servers");
+const DIR = join(tmpdir(), "useproxy-servers");
 
 export interface ServerRecord {
   port: number;

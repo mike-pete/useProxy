@@ -2,12 +2,13 @@
 import { parseArgs } from "node:util";
 import { CliError, command, getState, resolvePort } from "./client.ts";
 import { running } from "./registry.ts";
-import { serve } from "./server.ts";
+import { DEFAULT_PORT, serve } from "./server.ts";
 
-const USAGE = `use-proxy <command>
+const USAGE = `useproxy <command>
 
-  serve [--port N]     Start a server (a session). Picks a free port unless given one.
+  serve [--port N]     Start a server (a session) on port ${DEFAULT_PORT}, or a free port if that\n                       is taken. --port N picks one.
   servers              List running servers.
+  stop [--all]         Stop the server (--all stops every one).
   pages                List the tabs connected to the server.
   list                 Every proxied value on the page.
   get <id>             One proxied value, with its schema.
@@ -15,7 +16,7 @@ const USAGE = `use-proxy <command>
   reset <id>           Remove an override.
   enable | disable     Turn the proxy system on or off.
 
-Options: --port N picks the server (or set USE_PROXY_PORT); --json prints raw JSON.`;
+Options: --port N picks the server (or set USEPROXY_PORT); --json prints raw JSON.`;
 
 // A negative number is a JSON value, not a flag: everything from it on is positional.
 const argv = process.argv.slice(2);
@@ -25,9 +26,24 @@ if (negative !== -1) argv.splice(negative, 0, "--");
 const { values, positionals } = parseArgs({
   args: argv,
   allowPositionals: true,
-  options: { port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } },
+  options: { port: { type: "string" }, all: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } },
 });
 const [name, id, raw] = positionals;
+
+/** How many positional arguments each command takes. */
+const ARGS: Record<string, number> = { serve: 0, servers: 0, stop: 0, pages: 0, list: 0, get: 1, set: 2, reset: 1, enable: 0, disable: 0 };
+
+/** Rejects an unknown command, extra arguments and flags that don't belong, instead of ignoring them. */
+function validate() {
+  if (!name) return;
+  if (!(name in ARGS)) throw new CliError(`Unknown command "${name}".\n\n${USAGE}`);
+  const extra = positionals.slice(1 + ARGS[name]);
+  if (extra.length > 0) {
+    const hint = extra[0] in ARGS ? ` Did you mean \`useproxy ${argv.slice(argv.indexOf(name) + 1).join(" ")}\`?` : "";
+    throw new CliError(`"${name}" doesn't take "${extra.join(" ")}".${hint}\n\n${USAGE}`);
+  }
+  if (values.all && name !== "stop") throw new CliError(`--all only works with stop.\n\n${USAGE}`);
+}
 
 const print = (data: unknown, text: () => string) => console.log(values.json ? JSON.stringify(data, null, 2) : text());
 const show = (value: unknown) => JSON.stringify(value) ?? "undefined";
@@ -56,15 +72,32 @@ function needId(): string {
 
 async function main() {
   if (!name || values.help) return console.log(USAGE);
+  validate();
 
   if (name === "serve") {
-    const port = await serve(values.port ? Number(values.port) : 0);
-    console.log(`use-proxy is listening on port ${port}.\nOpen your page with ?useProxy=${port} in the URL, e.g. http://localhost:5173/?useProxy=${port}`);
+    const port = await serve(values.port ? Number(values.port) : undefined);
+    console.log(`useproxy is listening on port ${port}.\nOpen your page with ?useProxy=${port} in the URL, e.g. http://localhost:5173/?useProxy=${port}`);
     return;
   }
   if (name === "servers") {
     const servers = running();
     return print(servers, () => servers.map((server) => `port ${server.port} (pid ${server.pid})`).join("\n") || "No servers are running.");
+  }
+
+  if (name === "stop") {
+    const servers = running();
+    const given = values.port ?? process.env.USEPROXY_PORT;
+    if (servers.length === 0) throw new CliError("No server is running.");
+    if (!values.all && !given && servers.length > 1) {
+      throw new CliError(`Several servers are running (ports ${servers.map((server) => server.port).join(", ")}). Pick one with --port, or stop them all with --all.`);
+    }
+    const targets = values.all || !given ? servers : servers.filter((server) => server.port === Number(given));
+    if (targets.length === 0) throw new CliError(`No server is running on port ${given}.`);
+    for (const { port, pid } of targets) {
+      process.kill(pid, "SIGTERM");
+      console.log(`Stopped the server on port ${port}.`);
+    }
+    return;
   }
 
   const port = resolvePort(values.port);
@@ -84,7 +117,7 @@ async function main() {
     }
     case "get": {
       const entry = (await getState(port)).entries.find((candidate) => candidate.id === needId());
-      if (!entry) throw new CliError(`No proxy with id "${id}". Run \`use-proxy list\`.`);
+      if (!entry) throw new CliError(`No proxy with id "${id}". Run \`useproxy list\`.`);
       return print(entry, () =>
         [
           `id: ${entry.id}`,

@@ -1,13 +1,14 @@
 {
-  "name": "use-proxy-monorepo",
+  "name": "useproxy-monorepo",
   "private": true,
   "engines": {
     "node": ">=26"
   },
   "scripts": {
     "dev": "pnpm --filter playground dev",
-    "build": "pnpm --filter playground build",
-    "cli": "node packages/cli/src/bin.ts"
+    "build": "pnpm --filter @mike.pete/useproxy build",
+    "typecheck": "pnpm -r typecheck",
+    "cli": "node packages/useproxy/src/cli/bin.ts"
   },
   "packageManager": "pnpm@12.16.1"
 }

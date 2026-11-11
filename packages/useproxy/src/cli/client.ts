@@ -1,16 +1,16 @@
-import type { Command, CommandResult } from "use-proxy/protocol";
+import type { Command, CommandResult } from "../protocol.ts";
 import { running } from "./registry.ts";
 import type { ServerState } from "./server.ts";
 
 export class CliError extends Error {}
 
-/** --port, then USE_PROXY_PORT, then the only running server. */
+/** --port, then USEPROXY_PORT, then the only running server. */
 export function resolvePort(flag: string | undefined): number {
-  const given = flag ?? process.env.USE_PROXY_PORT;
+  const given = flag ?? process.env.USEPROXY_PORT;
   if (given) return Number(given);
   const servers = running();
   if (servers.length === 1) return servers[0].port;
-  if (servers.length === 0) throw new CliError("No server is running. Start one with `use-proxy serve`.");
+  if (servers.length === 0) throw new CliError("No server is running. Start one with `useproxy serve`.");
   throw new CliError(`Several servers are running (ports ${servers.map((server) => server.port).join(", ")}). Pick one with --port.`);
 }
 

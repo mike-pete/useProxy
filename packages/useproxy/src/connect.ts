@@ -1,20 +1,19 @@
-import { connectorEnabled } from "./config";
+import { configuredPort, connectorEnabled } from "./config";
 import { describe, replacer } from "./describe";
 import type { Command, CommandResult, PageMessage, ServerMessage } from "./protocol";
 import { proxyStore } from "./store";
 
 const PORT_PARAM = "useProxy";
-const PORT_KEY = "use-proxy.port";
-const RECONNECT_MS = 1000;
+const PORT_KEY = "useproxy.port";
 // State is reported at most this often.
 const THROTTLE_MS = 100;
 
-/** The port comes from `?useProxy=<port>`, and is remembered for the tab so a reload or navigation that drops the param still connects. */
+/** The port comes from `?useProxy=<port>`, and is remembered for the tab so a reload or navigation that drops the param still connects. Failing both, configureProxy's. */
 function readPort(): number | undefined {
   try {
     const fromUrl = new URLSearchParams(location.search).get(PORT_PARAM);
     if (fromUrl) sessionStorage.setItem(PORT_KEY, fromUrl);
-    const port = Number(fromUrl ?? sessionStorage.getItem(PORT_KEY));
+    const port = Number(fromUrl ?? sessionStorage.getItem(PORT_KEY) ?? configuredPort());
     return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined;
   } catch {
     return undefined;
@@ -38,7 +37,7 @@ function run(command: Command): CommandResult {
         entry.reset();
         return { ok: true };
       }
-      if (!proxyStore.isEnabled()) return { ok: false, error: "The proxy system is off. Run `use-proxy enable` first." };
+      if (!proxyStore.isEnabled()) return { ok: false, error: "The proxy system is off. Run `useproxy enable` first." };
       const parsed = entry.schema?.safeParse(command.value);
       if (parsed && !parsed.success) {
         const issues = parsed.error.issues.map((issue) => ({ path: issue.path.map(String).join("."), message: issue.message }));
@@ -52,19 +51,23 @@ function run(command: Command): CommandResult {
 
 let started = false;
 
-/** Opens the connection to `use-proxy serve` if the URL names a port and the connector is enabled. Safe to call repeatedly. */
+/** Opens the connection to `useproxy serve` if the URL names a port and the connector is enabled. Safe to call repeatedly. */
 export function startConnector(): void {
   if (started || typeof window === "undefined" || !connectorEnabled()) return;
   const port = readPort();
   if (!port) return;
   started = true;
 
-  let socket: WebSocket;
+  // Commands and restored overrides arrive on an event stream; everything the page reports goes out as a POST.
+  // The server tells tabs apart by this id.
+  const tab = Math.random().toString(36).slice(2);
+  const origin = `http://127.0.0.1:${port}/page`;
+  const events = new EventSource(`${origin}/events?tab=${tab}`);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const send = (message: PageMessage) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message, replacer()));
-  };
+  const send = (message: PageMessage) =>
+    // text/plain keeps this a simple request, so the browser doesn't send a preflight first.
+    fetch(`${origin}/message?tab=${tab}`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(message, replacer()) }).catch(() => {});
 
   const sendState = () => {
     timer = undefined;
@@ -84,27 +87,23 @@ export function startConnector(): void {
   proxyStore.subscribe(schedule);
   proxyStore.subscribeEnabled(schedule);
 
-  const connect = () => {
-    socket = new WebSocket(`ws://127.0.0.1:${port}`);
-    socket.onopen = sendState;
-    socket.onmessage = (event) => {
-      const message: ServerMessage = JSON.parse(event.data);
-      if (message.type === "restore") {
-        for (const [id, value] of Object.entries(message.overrides)) proxyStore.setOverride(id, value);
-      } else {
-        let result: CommandResult;
-        try {
-          result = run(message);
-        } catch (error) {
-          result = { ok: false, error: error instanceof Error ? error.message : String(error) };
-        }
-        // Fresh state goes first, so a `list` right after the reply sees the change.
-        clearTimeout(timer);
-        sendState();
-        send({ type: "result", reqId: message.reqId, result });
-      }
-    };
-    socket.onclose = () => setTimeout(connect, RECONNECT_MS);
+  // Fires again whenever the browser reconnects after the server restarts.
+  events.onopen = sendState;
+  events.onmessage = (event) => {
+    const message: ServerMessage = JSON.parse(event.data);
+    if (message.type === "restore") {
+      for (const [id, value] of Object.entries(message.overrides)) proxyStore.setOverride(id, value);
+      return;
+    }
+    let result: CommandResult;
+    try {
+      result = run(message);
+    } catch (error) {
+      result = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    // Fresh state goes first, so a `list` right after the reply sees the change.
+    clearTimeout(timer);
+    sendState();
+    send({ type: "result", reqId: message.reqId, result });
   };
-  connect();
 }

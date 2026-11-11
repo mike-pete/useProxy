@@ -1,10 +1,12 @@
-// Bundlers replace process.env.NODE_ENV; the library itself needs no Node types.
-declare const process: { env: { NODE_ENV?: string } };
-
-const config: { enabled?: boolean } = {};
+const config: { enabled?: boolean; port?: number } = {};
 
 /** Call before the first useProxy renders. */
-export function configureProxy(options: { enabled?: boolean }): void {
+export function configureProxy(options: {
+  /** Whether the connector may open a connection. Defaults to on outside production. */
+  enabled?: boolean;
+  /** The port to connect to when the URL doesn't name one with ?useProxy=<port>. */
+  port?: number;
+}): void {
   Object.assign(config, options);
 }
 
@@ -18,3 +20,6 @@ export function connectorEnabled(): boolean {
     return true;
   }
 }
+
+/** The port configureProxy named, if any. */
+export const configuredPort = (): number | undefined => config.port;

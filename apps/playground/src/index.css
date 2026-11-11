@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #131216;
+  --color-paper: #efeae0;
+  --color-accent: #f4b98c;
+  --color-surface: #1d1b24;
+  --color-raised: #2a2733;
+  --color-second: #e8a0b2;
+  --color-third: #a8d8b9;
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+}
+
+/** A box with a thick border and softly rounded corners. */
+@utility brut {
+  border: 2px solid var(--color-paper);
+  border-radius: 8px;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
