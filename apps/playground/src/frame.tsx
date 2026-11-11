@@ -82,7 +82,7 @@ export function StateEditor() {
             {connected && <MockSwitch />}
             <Tip label={connected ? "Connected to the server" : "Not connected to a server"}>
               <span tabIndex={0} className="flex size-5 items-center justify-center outline-none">
-                <i className={`size-4 rounded-full border-2 border-paper ${connected ? "bg-third" : ""}`} />
+                <i className={`size-4 rounded-sm border-2 border-paper ${connected ? "bg-third" : ""}`} />
               </span>
             </Tip>
           </div>
