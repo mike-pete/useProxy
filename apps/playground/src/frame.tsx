@@ -79,6 +79,7 @@ export function StateEditor() {
             padding: { top: 12, bottom: 12 },
             renderLineHighlight: "none",
             folding: false,
+            scrollbar: { vertical: "visible", verticalScrollbarSize: 14, useShadows: false, alwaysConsumeMouseWheel: false },
           }}
         />
       </Suspense>

@@ -38,6 +38,8 @@
   &::-webkit-scrollbar-thumb {
     background: #4d4a58;
     border: 2px solid var(--color-paper);
+    /* The thumb is painted over the track's border, so it carries its own left edge to keep the divider unbroken. */
+    border-width: 2px 0 2px 2px;
     border-radius: 0;
   }
   &::-webkit-scrollbar-corner {
@@ -46,4 +48,17 @@
   @supports not selector(::-webkit-scrollbar) {
     scrollbar-color: #4d4a58 #2a2733;
   }
+}
+
+/* Monaco draws its own scrollbars, so the square one is restyled through its classes. */
+.monaco-editor .monaco-scrollable-element > .scrollbar.vertical {
+  background: #2a2733;
+  border-left: 2px solid var(--color-paper);
+}
+.monaco-editor .monaco-scrollable-element > .scrollbar > .slider {
+  background: #4d4a58 !important;
+  border: 2px solid var(--color-paper);
+  border-width: 2px 0;
+  border-radius: 0;
+  box-sizing: border-box;
 }
