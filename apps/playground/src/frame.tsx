@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { useProxyEntries, type ProxyEntry } from "@mike.pete/useproxy";
+import { proxyStore, useProxyConnected, useProxyEnabled, useProxyEntries, type ProxyEntry } from "@mike.pete/useproxy";
 import { Pill } from "./ui";
 
 // Monaco is large, so it loads after the page has painted.
@@ -33,11 +33,30 @@ export function BrowserFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** Turns every mock on or off. Overrides are kept while it is off. */
+function MockSwitch() {
+  const enabled = useProxyEnabled();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label="Apply mocks"
+      onClick={() => proxyStore.setEnabled(!enabled)}
+      className={`flex h-5 w-9 shrink-0 items-center rounded-md border-2 border-paper p-0.5 ${enabled ? "justify-end bg-second" : "justify-start bg-ink/50"}`}
+    >
+      <i className={`size-2.5 rounded-sm ${enabled ? "bg-ink" : "bg-paper/60"}`} />
+    </button>
+  );
+}
+
 const json = (entries: readonly ProxyEntry[], pick: (entry: ProxyEntry) => unknown) => JSON.stringify(Object.fromEntries(entries.map((entry) => [entry.id, pick(entry)])), null, 2);
 
 /** Every proxied value as JSON: what the page really has, with what it shows now laid over it as a stacked diff. */
 export function StateEditor() {
   const entries = useProxyEntries();
+  const enabled = useProxyEnabled();
+  const connected = useProxyConnected();
   const mocked = entries.some((entry) => entry.overridden);
 
   return (
@@ -45,7 +64,10 @@ export function StateEditor() {
       bar={
         <div className="flex min-w-0 flex-1 items-center justify-between">
           <span className="font-mono text-xs text-paper/70">application state</span>
-          {mocked && <Pill>mocked</Pill>}
+          <div className="flex items-center gap-2">
+            {mocked && enabled && <Pill>mocked</Pill>}
+            {(mocked || connected) && <MockSwitch />}
+          </div>
         </div>
       }
     >

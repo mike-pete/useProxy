@@ -3,7 +3,7 @@ import { startConnector } from "./connect";
 import { proxyStore, useProxyEnabled } from "./store";
 
 export { configureProxy } from "./config";
-export { proxyStore, useProxyEnabled, useProxyEntries } from "./store";
+export { proxyStore, useProxyConnected, useProxyEnabled, useProxyEntries } from "./store";
 export type { Override, ProxyEntry, ProxyRegistration, ProxyStore } from "./store";
 
 export interface ProxyIssue {

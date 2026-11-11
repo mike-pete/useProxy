@@ -88,7 +88,12 @@ export function startConnector(): void {
   proxyStore.subscribeEnabled(schedule);
 
   // Fires again whenever the browser reconnects after the server restarts.
-  events.onopen = sendState;
+  events.onopen = () => {
+    proxyStore.setConnected(true);
+    sendState();
+  };
+  // EventSource retries on its own, so an error means the server is gone for now.
+  events.onerror = () => proxyStore.setConnected(false);
   events.onmessage = (event) => {
     const message: ServerMessage = JSON.parse(event.data);
     if (message.type === "restore") {

@@ -49,6 +49,10 @@ export interface ProxyStore {
   isEnabled(): boolean;
   setEnabled(enabled: boolean): void;
   subscribeEnabled(listener: () => void): () => void;
+  /** Whether the page has an open connection to a `useproxy serve` process. Set by the connector. */
+  isConnected(): boolean;
+  setConnected(connected: boolean): void;
+  subscribeConnected(listener: () => void): () => void;
 }
 
 const ENABLED_KEY = "useproxy.enabled";
@@ -74,11 +78,13 @@ function createStore(): ProxyStore {
   const listeners = new Set<() => void>();
   const enabledListeners = new Set<() => void>();
   const overrideListeners = new Set<() => void>();
+  const connectedListeners = new Set<() => void>();
   const warned = new Set<string>();
   let entries = new Map<string, ProxyEntry>();
   let snapshot: readonly ProxyEntry[] = EMPTY;
   let overrides = NO_OVERRIDES;
   let enabled = readEnabled();
+  let connected = false;
 
   // Entries are derived from the registrations, the overrides and the enabled flag, so those are the only things that change.
   // An entry that came out the same is reused, and nothing is announced if none changed.
@@ -157,6 +163,16 @@ function createStore(): ProxyStore {
       enabledListeners.add(listener);
       return () => enabledListeners.delete(listener);
     },
+    isConnected: () => connected,
+    setConnected(next) {
+      if (next === connected) return;
+      connected = next;
+      connectedListeners.forEach((listener) => listener());
+    },
+    subscribeConnected(listener) {
+      connectedListeners.add(listener);
+      return () => connectedListeners.delete(listener);
+    },
   };
 }
 
@@ -174,4 +190,9 @@ export function useProxyEntries(): readonly ProxyEntry[] {
 /** Whether the proxy system is on. Re-renders only when it is toggled. */
 export function useProxyEnabled(): boolean {
   return useSyncExternalStore(proxyStore.subscribeEnabled, proxyStore.isEnabled, () => true);
+}
+
+/** Whether the page is connected to a `useproxy serve` process. Re-renders only when that changes. */
+export function useProxyConnected(): boolean {
+  return useSyncExternalStore(proxyStore.subscribeConnected, proxyStore.isConnected, () => false);
 }
