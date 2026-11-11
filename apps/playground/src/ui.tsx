@@ -51,7 +51,7 @@ export function CopyPrompt() {
           <CopyIcon copied={copied} />
         </button>
       </div>
-      <pre className="max-h-40 overflow-y-auto p-4 font-mono text-xs leading-5 whitespace-pre-wrap text-paper/70">{LLM_PROMPT}</pre>
+      <pre className="scrollbar-brut max-h-40 overflow-y-auto p-4 font-mono text-xs leading-5 whitespace-pre-wrap text-paper/70">{LLM_PROMPT}</pre>
     </div>
   );
 }

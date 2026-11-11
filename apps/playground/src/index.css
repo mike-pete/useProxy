@@ -24,3 +24,26 @@
     cursor: pointer;
   }
 }
+
+/** A square scrollbar that matches the borders. Custom WebKit scrollbars are never the overlay kind, so it stays visible whenever there is something to scroll. */
+@utility scrollbar-brut {
+  &::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+  }
+  &::-webkit-scrollbar-track {
+    background: #2a2733;
+    border-left: 2px solid var(--color-paper);
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #4d4a58;
+    border: 2px solid var(--color-paper);
+    border-radius: 0;
+  }
+  &::-webkit-scrollbar-corner {
+    background: #2a2733;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-color: #4d4a58 #2a2733;
+  }
+}
