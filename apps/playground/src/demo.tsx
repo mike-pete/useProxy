@@ -103,7 +103,7 @@ function LiveCard() {
 
 export function Demo() {
   return (
-    <section className="mx-auto w-full max-w-5xl px-6 pt-20 pb-24">
+    <section className="mx-auto w-full max-w-5xl px-6 pt-16 pb-24">
       <div className="space-y-3">
         <h2 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-lg font-bold">
           <span className="rounded-md bg-accent px-2 py-0.5 font-mono text-sm text-ink uppercase">This page uses it</span>
@@ -111,7 +111,7 @@ export function Demo() {
         </h2>
         <CopyPrompt />
       </div>
-      <div className="mt-12 grid gap-6 lg:h-[440px] lg:grid-cols-2">
+      <div className="mt-16 grid gap-6 lg:h-[440px] lg:grid-cols-2">
         <div className="h-[360px] lg:h-full">
           <StateEditor />
         </div>
