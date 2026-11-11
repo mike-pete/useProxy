@@ -70,7 +70,7 @@ export function StateEditor() {
               role="img"
               aria-label={connected ? "Connected to the server" : "Not connected to a server"}
               title={connected ? "Connected to the server" : "Not connected to a server"}
-              className={`size-2.5 shrink-0 rounded-full border-2 ${connected ? "border-second bg-second" : "border-paper/50"}`}
+              className={`size-2.5 shrink-0 rounded-full border-2 ${connected ? "border-paper bg-second" : "border-paper"}`}
             />
             {(mocked || connected) && <MockSwitch />}
           </div>
